@@ -51,7 +51,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *     WIGGLE_TEST_PG_USER=wiggle WIGGLE_TEST_PG_PASSWORD=wiggle ./gradlew :tests:test --tests '*NestingPayloadBench*'
  * </pre>
  * Tunables: {@code BENCH_DEPTHS} (1,5,10,25,50,100), {@code BENCH_BALLAST} (context filler bytes;
- * 0,256,1024), {@code BENCH_INSTANCES} (20), {@code BENCH_THREADS} (8).
+ * 0,256,1024), {@code BENCH_BALLAST_KIND} (random or repeat; random), {@code BENCH_INSTANCES} (20),
+ * {@code BENCH_THREADS} (8).
  */
 @EnabledIfEnvironmentVariable(named = "WIGGLE_BENCH_NESTING", matches = ".+")
 class NestingPayloadBench {
@@ -241,8 +242,8 @@ class NestingPayloadBench {
      *  <p>{@code BENCH_BALLAST_KIND} decides how compressible that filler is, which matters a great
      *  deal on a real database: PostgreSQL TOASTs (compresses) any payload past ~2KB, and a scope
      *  stack is inherently repetitive — every frame holds a near-copy of its parent's view. {@code
-     *  repeat} (a run of one character) is the optimistic bound, {@code random} the pessimistic one;
-     *  real JSON contexts sit between. */
+     *  repeat} (a run of one character) is the optimistic bound, {@code random} (the default) the
+     *  pessimistic one; real JSON contexts sit between. */
     private static Object inputFor(String topology, int d, int ballast) {
         Map<String, Object> leaf = new LinkedHashMap<>();
         leaf.put("hit", 0L);
@@ -258,7 +259,7 @@ class NestingPayloadBench {
     /** Filler of {@code n} characters, as compressible as {@code BENCH_BALLAST_KIND} asks for.
      *  Seeded, so a rerun of the same config measures the same bytes. */
     private static String ballast(int n) {
-        if (!env("BENCH_BALLAST_KIND", "repeat").equals("random")) return "x".repeat(n);
+        if (env("BENCH_BALLAST_KIND", "random").equals("repeat")) return "x".repeat(n);
         java.util.Random rnd = new java.util.Random(n);
         StringBuilder sb = new StringBuilder(n);
         String alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
