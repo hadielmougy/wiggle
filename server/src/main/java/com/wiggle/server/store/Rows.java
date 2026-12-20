@@ -98,6 +98,17 @@ public final class Rows {
             return i < 0 ? joinStack : joinStack.substring(i + 1);
         }
 
+        /** The fork group at {@code depth} in the join stack, outermost 0. */
+        public String joinGroupAt(int depth) {
+            return joinStack.split(",")[depth];
+        }
+
+        /** The token that spawned {@code group}: a static fork's group is its id, a dynamic one's "id#n". */
+        public static String forkTokenOf(String group) {
+            int hash = group.lastIndexOf('#');
+            return hash < 0 ? group : group.substring(0, hash);
+        }
+
         public String popJoinStack() {
             if (joinStack == null || joinStack.isEmpty()) return "";
             int i = joinStack.lastIndexOf(',');

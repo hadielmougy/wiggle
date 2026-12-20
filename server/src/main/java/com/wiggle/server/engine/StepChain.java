@@ -184,7 +184,7 @@ final class StepChain {
         }
         String refused = Spawns.refusal(branches, spawnLimits);
         if (refused != null || branches.isEmpty()) return refused;
-        int depth = current.payload.scopes().size() + 1;
+        int depth = current.payload.depth() + 1;
         if (depth > spawnLimits.maxDepth()) {
             return "created branches " + depth + " scopes deep, more than the " + spawnLimits.maxDepth()
                     + " allowed (WIGGLE_DYN_MAX_DEPTH)";

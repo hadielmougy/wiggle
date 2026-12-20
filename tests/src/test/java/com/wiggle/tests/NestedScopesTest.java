@@ -4,6 +4,7 @@ import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.flow.Wiggle;
 import com.wiggle.client.worker.ForFlow;
+import com.wiggle.client.worker.Step;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.core.ExecutionMode;
 import com.wiggle.core.Ids;
@@ -234,6 +235,56 @@ class NestedScopesTest {
         assertEquals(List.of(6L, 10L), ctx.get("sums"));
         assertEquals(List.of(2L, 1L), ctx.get("widths"), "each inner combine's base was its own item");
         assertFalse(Json.write(ctx).contains("__"), "no engine bookkeeping leaked: " + ctx);
+    }
+
+    // ---------- fork inside a forEach item inside a forEach item ----------
+
+    interface ForkInNestedItemSteps {
+        Map<String, Object> left(Long n);
+        Map<String, Object> right(Long n);
+        Map<String, Object> pair(Long n, Map<String, Object> left, Map<String, Object> right);
+        Map<String, Object> groupDone(Map<String, Object> base, List<Map<String, Object>> results);
+        Map<String, Object> all(List<Map<String, Object>> results);
+    }
+
+    private static FlowSpec forkInNestedItem(ExecutionMode mode) {
+        return FlowSpec.define("fork-in-nested-item", 1, Map.class, ForkInNestedItemSteps.class, (f, s) ->
+                Modes.in(f, mode)
+                        .thenForEach("outer", "groups", Map.class, g ->
+                                g.thenForEach("innerFe", "nums", Long.class, n ->
+                                                Wiggle.allOf(n.thenApply(s::left), n.thenApply(s::right))
+                                                        .combine(s::pair))
+                                        .combine(s::groupDone))
+                        .combine(s::all));
+    }
+
+    @ForFlow("fork-in-nested-item")
+    static final class ForkInNestedItemH {
+        /** Under an arm, the innermost item is still the inner element: its index, and the outer item as its base. */
+        public Map<String, Object> left(Long n) {
+            return Map.of("i", Step.itemIndex(), "g", Step.base().get("g"));
+        }
+        public Map<String, Object> right(Long n) { return Map.of("r", n * 10); }
+        public Map<String, Object> pair(Long n, Map<String, Object> left, Map<String, Object> right) {
+            return Map.of("s", left.get("g") + String.valueOf(left.get("i")) + ":" + n + "/" + right.get("r"));
+        }
+        public Map<String, Object> groupDone(Map<String, Object> base, List<Map<String, Object>> results) {
+            return Map.of("g", base.get("g"), "out", results.stream().map(r -> r.get("s")).toList());
+        }
+        public Map<String, Object> all(List<Map<String, Object>> results) {
+            return Map.of("out", results.stream().map(r -> r.get("out")).toList());
+        }
+    }
+
+    @Test @DisplayName("fork inside a nested forEach item: arm steps see the inner item's index and the outer item as base")
+    void forkInsideNestedItem() throws Exception {
+        for (ExecutionMode mode : new ExecutionMode[]{ExecutionMode.SERVER, ExecutionMode.LOCAL_SYNC}) {
+            InstanceView v = run(forkInNestedItem(mode), new ForkInNestedItemH(), new LinkedHashMap<>(Map.of(
+                    "groups", List.of(Map.of("g", "a", "nums", List.of(1L, 2L)), Map.of("g", "b", "nums", List.of(3L))))));
+            assertEquals("COMPLETED", v.status(), mode + " " + v.error());
+            assertEquals(List.of(List.of("a0:1/10", "a1:2/20"), List.of("b0:3/30")),
+                    Json.asObject(v.context()).get("out"), mode.toString());
+        }
     }
 
     // ---------- doWhile inside a forEach item ----------

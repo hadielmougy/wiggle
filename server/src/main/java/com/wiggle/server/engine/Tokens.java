@@ -18,7 +18,10 @@ import com.wiggle.server.store.TokenPayload;
 import com.wiggle.server.store.Tx;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -242,14 +245,25 @@ final class Tokens {
 
     List<TaskActivation> claim(Tx tx, String workerId, ClaimFilter filter, int max, long now, long until) {
         List<Token> claimed = tx.claimTasks(workerId, filter, max, now, until);
+        Map<String, Token> bases = baseTokens(tx, claimed);
         List<TaskActivation> activations = new ArrayList<>(claimed.size());
         for (Token t : claimed) {
-            activationFor(tx, t, workerId, until).ifPresent(activations::add);
+            activationFor(tx, t, bases, workerId, until).ifPresent(activations::add);
         }
         return activations;
     }
 
-    private Optional<TaskActivation> activationFor(Tx tx, Token t, String workerId, long until) {
+    /** The tokens holding the base views of the nested items among {@code claimed}, by id, in one read. */
+    private static Map<String, Token> baseTokens(Tx tx, List<Token> claimed) {
+        List<String> ids = claimed.stream().map(Scopes::baseTokenId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<String, Token> out = new HashMap<>();
+        for (Token b : tx.findTokens(ids)) out.put(b.id, b);
+        return out;
+    }
+
+    private Optional<TaskActivation> activationFor(Tx tx, Token t, Map<String, Token> bases, String workerId,
+                                                   long until) {
         Instance inst = tx.findInstance(t.instanceId).orElse(null);
         boolean comp = Sagas.isCompensation(t);
         if (inst == null || !InstanceState.of(inst.status).dispatches(comp)) {
@@ -264,12 +278,11 @@ final class Tokens {
         long itemIndex = 0;
         String itemMapKey = null;
         TokenPayload payload = t.payload;
-        int at = payload.innermostItem();
-        if (at >= 0) {
-            TokenPayload.Frame item = payload.scopes().get(at);
+        TokenPayload.ItemRef item = payload.item();
+        if (item != null) {
             itemIndex = item.idx();
             itemMapKey = item.mapKey();
-            base = Scopes.baseOf(inst, payload, at);
+            base = Scopes.baseOf(inst, t, bases);
         }
         if (Scopes.isCombineNode(node) && payload.top() != null) {
             base = payload.top().view();
