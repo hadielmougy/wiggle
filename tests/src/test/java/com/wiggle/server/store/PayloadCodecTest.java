@@ -4,6 +4,7 @@ import com.wiggle.core.Doc;
 import com.wiggle.core.Json;
 import com.wiggle.server.store.TokenPayload.Frame;
 import com.wiggle.server.store.TokenPayload.FrameKind;
+import com.wiggle.server.store.TokenPayload.ItemRef;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,35 +17,22 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Tokens are live runtime state, not versioned reference data: an instance mid-flight through an
- * upgrade has its payload read back by the new code. So the column format is fixed, and this pins
- * it — both that today's writer produces it and that yesterday's rows still decode.
- */
+/** The stored shape of a token payload: only the top frame, with the depth and innermost item beside it. */
 class PayloadCodecTest {
 
-    @Test @DisplayName("a payload written before this refactor decodes into typed frames")
+    @Test @DisplayName("a stored payload decodes into its top frame, depth, innermost item, loops and staged inputs")
     void decodesTheStoredFormat() {
         String stored = """
                 {"__arm__charge":{"paid":true},\
-                "__scopes__":[{"kind":"arm","idx":1,"view":{"id":"A-1"}},\
-                {"kind":"item","idx":2,"mapKey":"eu","view":7}],\
+                "__scope__":{"kind":"arm","idx":1,"view":{"id":"A-1"},"step":"pay","depth":3},\
+                "__item__":{"at":1,"idx":2,"mapKey":"eu"},\
                 "__loops__":{"n3":4}}""";
 
         TokenPayload p = PayloadCodec.decode(stored);
 
-        assertEquals(2, p.scopes().size());
-        Frame arm = p.scopes().getFirst();
-        assertEquals(FrameKind.ARM, arm.kind());
-        assertEquals(1, arm.idx());
-        assertNull(arm.mapKey());
-        assertEquals(Doc.of(Map.of("id", "A-1")), arm.view());
-
-        Frame item = p.scopes().getLast();
-        assertEquals(FrameKind.ITEM, item.kind());
-        assertEquals("eu", item.mapKey());
-        assertEquals(1, p.innermostItem(), "the item frame is the innermost one");
-
+        assertEquals(new Frame(FrameKind.ARM, 1, null, Doc.of(Map.of("id", "A-1")), "pay"), p.top());
+        assertEquals(3, p.depth());
+        assertEquals(new ItemRef(1, 2, "eu"), p.item());
         assertEquals(4L, p.loopCount("n3"));
         assertEquals(Map.of("__arm__charge", Map.of("paid", true)), p.staged(),
                 "everything the engine does not reserve is a staged combine input");
@@ -55,6 +43,7 @@ class PayloadCodecTest {
         TokenPayload p = TokenPayload.EMPTY
                 .push(FrameKind.ARM, 0, null, Doc.of(Map.of("a", 1L)))
                 .push(FrameKind.ITEM, 3, "k", Doc.of(List.of("x", "y")))
+                .withTopStep("s")
                 .withLoopCount("guard", 9)
                 .withStaged(Map.of("__arm__left", Map.of("n", 2L)));
 
@@ -70,56 +59,38 @@ class PayloadCodecTest {
         assertTrue(PayloadCodec.decode("{}").isEmpty());
     }
 
-    @Test @DisplayName("the written format is still the one already in every database")
-    void writesTheLegacyShape() {
-        TokenPayload p = TokenPayload.EMPTY
-                .push(FrameKind.ITEM, 2, "eu", Doc.of(Map.of("id", "A-1")))
-                .withLoopCount("n3", 4);
-        Map<String, Object> written = Json.parseObject(PayloadCodec.encode(p));
+    @Test @DisplayName("only the top frame is stored, so the stored size does not grow with depth")
+    void storesOnlyTheTopFrame() {
+        Doc big = Doc.of(Map.of("filler", "x".repeat(1_000)));
+        TokenPayload shallow = TokenPayload.EMPTY.push(FrameKind.ITEM, 0, null, big);
+        TokenPayload deep = TokenPayload.EMPTY;
+        for (int i = 0; i < 50; i++) deep = deep.push(i % 2 == 0 ? FrameKind.ARM : FrameKind.ITEM, i, null, big);
 
-        assertTrue(written.containsKey("__scopes__"));
-        assertEquals(Map.of("n3", 4L), written.get("__loops__"));
-        Map<?, ?> frame = (Map<?, ?>) ((List<?>) written.get("__scopes__")).getFirst();
-        assertEquals("item", frame.get("kind"));
-        assertEquals(2L, frame.get("idx"));
-        assertEquals("eu", frame.get("mapKey"));
+        assertEquals(50, PayloadCodec.decode(PayloadCodec.encode(deep)).depth());
+        assertTrue(PayloadCodec.encode(deep).length() < PayloadCodec.encode(shallow).length() + 64,
+                "fifty frames deep stores one view, as one frame deep does");
     }
 
-    /**
-     * Stack order is the format's sharpest edge. {@code top()} is the LAST element, so an encoder
-     * that reversed the array would silently make the outermost frame the current scope: a forked
-     * branch would start reading the pre-fork view, writes would land on the wrong frame, and the
-     * join would stage whichever view happened to be first. Nothing else here would fail.
-     */
-    @Test @DisplayName("the stack is stored outermost-first, so the last element is the current scope")
-    void stackOrderSurvivesTheRoundTrip() {
-        TokenPayload p = TokenPayload.EMPTY
-                .push(FrameKind.ARM, 0, null, Doc.of(Map.of("depth", "outer")))
-                .push(FrameKind.ITEM, 1, null, Doc.of(Map.of("depth", "inner")));
-
-        List<?> written = (List<?>) Json.parseObject(PayloadCodec.encode(p)).get("__scopes__");
-        assertEquals("outer", ((Map<?, ?>) ((Map<?, ?>) written.getFirst()).get("view")).get("depth"),
-                "the outermost frame is written first");
-        assertEquals("inner", ((Map<?, ?>) ((Map<?, ?>) written.getLast()).get("view")).get("depth"),
-                "the innermost frame is written last");
-
-        TokenPayload back = PayloadCodec.decode(PayloadCodec.encode(p));
-        assertEquals(Doc.of(Map.of("depth", "inner")), back.top().view(),
-                "top() must still be the innermost frame after a round trip");
+    @Test @DisplayName("push tracks the innermost item: an item frame replaces it, an arm frame keeps it")
+    void pushTracksTheInnermostItem() {
+        TokenPayload arm = TokenPayload.EMPTY.push(FrameKind.ARM, 0, null, Doc.of(1L));
+        assertNull(arm.item(), "an arm alone is no item");
+        TokenPayload item = arm.push(FrameKind.ITEM, 4, "k", Doc.of(2L));
+        assertEquals(new ItemRef(1, 4, "k"), item.item());
+        TokenPayload armInItem = item.push(FrameKind.ARM, 1, null, Doc.of(3L));
+        assertEquals(new ItemRef(1, 4, "k"), armInItem.item(), "an arm inside an item keeps the item");
+        assertEquals(3, armInItem.depth());
+        assertEquals(new ItemRef(3, 0, null), armInItem.push(FrameKind.ITEM, 0, null, Doc.of(4L)).item());
     }
 
     @Test @DisplayName("mapKey is written only for a forEach over a map, and its absence decodes as null")
     void mapKeyIsOptional() {
         TokenPayload arm = TokenPayload.EMPTY.push(FrameKind.ARM, 0, null, Doc.of(Map.of("a", 1L)));
-        Map<?, ?> frame = (Map<?, ?>) ((List<?>) Json.parseObject(PayloadCodec.encode(arm))
-                .get("__scopes__")).getFirst();
-        assertFalse(frame.containsKey("mapKey"),
-                "a frame with no map key must not gain one -- old rows do not carry it");
+        Map<?, ?> frame = (Map<?, ?>) Json.parseObject(PayloadCodec.encode(arm)).get("__scope__");
+        assertFalse(frame.containsKey("mapKey"), "a frame with no map key does not gain one");
         assertEquals("arm", frame.get("kind"), "ARM is spelled lowercase on the wire");
         assertTrue(frame.containsKey("view"), "the view rides under its own key");
-
-        assertNull(PayloadCodec.decode("""
-                {"__scopes__":[{"kind":"arm","idx":0,"view":{}}]}""").top().mapKey());
+        assertNull(PayloadCodec.decode(PayloadCodec.encode(arm)).top().mapKey());
     }
 
     /**
@@ -135,7 +106,7 @@ class PayloadCodecTest {
                     view + " must round-trip unchanged");
         }
         TokenPayload nullView = PayloadCodec.decode("""
-                {"__scopes__":[{"kind":"item","idx":0,"view":null}]}""");
+                {"__scope__":{"kind":"item","idx":0,"view":null,"depth":1}}""");
         assertEquals(Doc.of(null), nullView.top().view(), "a null view decodes rather than throwing");
     }
 
@@ -145,7 +116,8 @@ class PayloadCodecTest {
                 Map.of("input", Map.of("id", "A-1"), "result", Map.of("id", "A-1", "paid", true)));
         TokenPayload back = PayloadCodec.decode(PayloadCodec.encode(p));
         assertEquals(p.staged(), back.staged());
-        assertTrue(back.scopes().isEmpty());
+        assertNull(back.top());
+        assertEquals(0, back.depth());
     }
 
     @Test @DisplayName("every with/push returns a new value -- stored copies never alias")
@@ -155,7 +127,7 @@ class PayloadCodecTest {
 
         assertEquals(Doc.of(Map.of("v", 1L)), base.top().view(), "the original is untouched");
         assertEquals(Doc.of(Map.of("v", 2L)), changed.top().view());
-        assertEquals(1, base.push(FrameKind.ITEM, 0, null, Doc.of("x")).scopes().size() - 1,
-                "push does not grow the receiver");
+        base.push(FrameKind.ITEM, 0, null, Doc.of("x"));
+        assertEquals(1, base.depth(), "push does not grow the receiver");
     }
 }

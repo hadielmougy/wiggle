@@ -6,6 +6,8 @@ import com.wiggle.server.store.Rows.Instance;
 import com.wiggle.server.store.Rows.Token;
 import com.wiggle.server.store.TokenPayload;
 
+import java.util.Map;
+
 /**
  * Reading and writing the nesting stack a token carries, mirroring the join stack frame for frame:
  * a fork pushes an {@code ARM} frame onto each branch, a forEach an {@code ITEM} frame onto each
@@ -13,9 +15,10 @@ import com.wiggle.server.store.TokenPayload;
  * payload, which never held the frame.
  *
  * <p>The TOP frame's view is the token's complete current context; the shared instance context is
- * simply the view when the stack is empty. Only the top frame is ever replaced: the frames beneath
- * are copies frozen at spawn time, which is what makes an item's base context stable for free.
- * Because depth is a list, fork, forEach and doWhile nest to any depth in any order.
+ * simply the view when the stack is empty. Only the top frame is ever replaced, and only the top
+ * frame is carried: the frames beneath were frozen at spawn time, each the top frame of the fork
+ * token that spawned the group above it, which is what makes an item's base context stable for
+ * free. Fork, forEach and doWhile nest to any depth in any order.
  *
  * <p>Applying a result lands on that same top frame, so neither lifecycle has to know where a
  * token's context actually lives.
@@ -30,10 +33,25 @@ final class Scopes {
         return top == null ? inst.context : top.view();
     }
 
+    /** The token whose top frame encloses {@code t}'s innermost item: the fork token of that item's
+     *  group. Null when there is no item or it is at the outermost level, under the shared context. */
+    static String baseTokenId(Token t) {
+        TokenPayload.ItemRef item = t.payload.item();
+        if (item == null || item.at() == 0) return null;
+        return Token.forkTokenOf(t.joinGroupAt(item.at()));
+    }
+
     /** The view an item's {@code Step.base()} sees: the frame enclosing the innermost item, or the
-     *  shared context when that item is at the outermost level. */
-    static Doc baseOf(Instance inst, TokenPayload payload, int itemAt) {
-        return itemAt > 0 ? payload.scopes().get(itemAt - 1).view() : inst.context;
+     *  shared context when that item is at the outermost level. {@code bases} holds the token
+     *  {@link #baseTokenId} names. */
+    static Doc baseOf(Instance inst, Token t, Map<String, Token> bases) {
+        String id = baseTokenId(t);
+        if (id == null) return inst.context;
+        Token holder = bases.get(id);
+        if (holder == null || holder.payload.top() == null) {
+            throw new IllegalStateException("token " + t.id + " has no base frame on " + id);
+        }
+        return holder.payload.top().view();
     }
 
     /** The context a worker sees: the token's current scope view, with any staged combine inputs

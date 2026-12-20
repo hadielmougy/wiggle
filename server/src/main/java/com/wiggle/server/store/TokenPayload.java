@@ -2,9 +2,7 @@ package com.wiggle.server.store;
 
 import com.wiggle.core.Doc;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -13,10 +11,14 @@ import java.util.Map;
  * shared JSON object the engine had to keep sorting out from the caller's data:
  *
  * <ul>
- *   <li>{@code scopes} -- the nesting stack. A fork pushes an {@code ARM} frame onto each branch, a
- *       forEach an {@code ITEM} frame onto each element, and a join pops by restoring the fork
- *       token's payload. The TOP frame's view is the token's complete current context; outside any
- *       frame that is the shared instance context.</li>
+ *   <li>the nesting scope. A fork pushes an {@code ARM} frame onto each branch, a forEach an
+ *       {@code ITEM} frame onto each element, and a join pops by restoring the fork token's payload.
+ *       Only the {@code top} frame is carried: its view is the token's complete current context,
+ *       and outside any frame that is the shared instance context. The frames beneath were frozen
+ *       when their group was spawned, so each is the top frame of the fork token that spawned the
+ *       next group out, reached through the token's join stack, which holds one group per frame.
+ *       {@code depth} counts the frames, and {@code item} locates the innermost {@code ITEM} one,
+ *       so neither needs them read.</li>
  *   <li>{@code loopCounts} -- per-loop-guard true-evaluation counts, carried along the token chain
  *       so a budget survives the whole loop.</li>
  *   <li>{@code staged} -- inputs waiting for a combine handler (each arm's result by name, or a
@@ -28,9 +30,10 @@ import java.util.Map;
  * alias across stored copies in the in-memory store. Every {@code with}/{@code push} returns a new
  * value. Frame views are treated as immutable too -- they are replaced, never edited in place.
  */
-public record TokenPayload(List<Frame> scopes, Map<String, Long> loopCounts, Map<String, Object> staged) {
+public record TokenPayload(Frame top, int depth, ItemRef item, Map<String, Long> loopCounts,
+                           Map<String, Object> staged) {
 
-    public static final TokenPayload EMPTY = new TokenPayload(List.of(), Map.of(), Map.of());
+    public static final TokenPayload EMPTY = new TokenPayload(null, 0, null, Map.of(), Map.of());
 
     /** Which construct pushed a frame. An {@code ITEM} frame also carries the element's position. */
     public enum FrameKind { ARM, ITEM }
@@ -47,53 +50,39 @@ public record TokenPayload(List<Frame> scopes, Map<String, Long> loopCounts, Map
         }
     }
 
+    /** The innermost {@code ITEM} frame: its position in the stack, outermost 0, and the element's
+     *  index and source map key -- where a step's ambient item index, map key and base come from. */
+    public record ItemRef(int at, long idx, String mapKey) {}
+
     public TokenPayload {
-        scopes = scopes == null ? List.of() : List.copyOf(scopes);
         loopCounts = loopCounts == null ? Map.of() : Map.copyOf(loopCounts);
         staged = staged == null ? Map.of() : Map.copyOf(staged);
     }
 
     public boolean isEmpty() {
-        return scopes.isEmpty() && loopCounts.isEmpty() && staged.isEmpty();
-    }
-
-    /** The innermost frame, or null outside every scope. */
-    public Frame top() {
-        return scopes.isEmpty() ? null : scopes.getLast();
+        return top == null && loopCounts.isEmpty() && staged.isEmpty();
     }
 
     /** This payload with one more frame on the stack -- what a fork or forEach hands each child. */
     public TokenPayload push(FrameKind kind, long idx, String mapKey, Doc view) {
-        List<Frame> next = new ArrayList<>(scopes);
-        next.add(new Frame(kind, idx, mapKey, view));
-        return new TokenPayload(next, loopCounts, staged);
+        ItemRef innermost = kind == FrameKind.ITEM ? new ItemRef(depth, idx, mapKey) : item;
+        return new TokenPayload(new Frame(kind, idx, mapKey, view), depth + 1, innermost, loopCounts, staged);
     }
 
     /** Replaces the top frame's view. A no-op outside any scope, where the view is the shared context. */
     public TokenPayload withTopView(Doc view) {
-        if (scopes.isEmpty()) return this;
-        List<Frame> next = new ArrayList<>(scopes);
-        Frame t = next.getLast();
-        next.set(next.size() - 1, new Frame(t.kind(), t.idx(), t.mapKey(), view, t.step()));
-        return new TokenPayload(next, loopCounts, staged);
+        if (top == null) return this;
+        return withTop(new Frame(top.kind(), top.idx(), top.mapKey(), view, top.step()));
     }
 
     /** Records {@code step} as the last that ran in the top frame. A no-op outside any scope. */
     public TokenPayload withTopStep(String step) {
-        if (scopes.isEmpty()) return this;
-        List<Frame> next = new ArrayList<>(scopes);
-        Frame t = next.getLast();
-        next.set(next.size() - 1, new Frame(t.kind(), t.idx(), t.mapKey(), t.view(), step));
-        return new TokenPayload(next, loopCounts, staged);
+        if (top == null) return this;
+        return withTop(new Frame(top.kind(), top.idx(), top.mapKey(), top.view(), step));
     }
 
-    /** The position of the innermost {@code ITEM} frame, or -1: where a step's ambient item index,
-     *  map key and base context come from, at any nesting depth. */
-    public int innermostItem() {
-        for (int i = scopes.size() - 1; i >= 0; i--) {
-            if (scopes.get(i).kind() == FrameKind.ITEM) return i;
-        }
-        return -1;
+    private TokenPayload withTop(Frame frame) {
+        return new TokenPayload(frame, depth, item, loopCounts, staged);
     }
 
     public long loopCount(String nodeId) {
@@ -103,15 +92,15 @@ public record TokenPayload(List<Frame> scopes, Map<String, Long> loopCounts, Map
     public TokenPayload withLoopCount(String nodeId, long count) {
         Map<String, Long> next = new LinkedHashMap<>(loopCounts);
         next.put(nodeId, count);
-        return new TokenPayload(scopes, next, staged);
+        return new TokenPayload(top, depth, item, next, staged);
     }
 
     public TokenPayload withStaged(Map<String, Object> inputs) {
-        return new TokenPayload(scopes, loopCounts, inputs);
+        return new TokenPayload(top, depth, item, loopCounts, inputs);
     }
 
     /** Drops the staged inputs, once the combine that was waiting for them has run. */
     public TokenPayload withoutStaged() {
-        return staged.isEmpty() ? this : new TokenPayload(scopes, loopCounts, Map.of());
+        return staged.isEmpty() ? this : new TokenPayload(top, depth, item, loopCounts, Map.of());
     }
 }
