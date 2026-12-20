@@ -125,7 +125,6 @@ package demo;
 
 import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
-import com.wiggle.client.worker.Worker;
 import com.wiggle.core.InstanceView;
 
 import java.time.Duration;
@@ -148,11 +147,9 @@ public final class Hello {
         FlowSpec hello = FlowSpec.define("hello", 1, Greeting.class, GreetingSteps.class,
                 (f, s) -> f.thenApply(s::greet));
 
-        try (WiggleClient client = new WiggleClient("localhost:8080");
-             Worker worker = new Worker(client, "hello-worker")
-                     .registerHandler("hello", new GreetingHandler())) {
-            client.register(hello);
-            worker.start();
+        try (WiggleClient client = new WiggleClient("localhost:8080")) {
+            client.register(hello, new GreetingHandler());
+            client.start();
 
             String id = client.start(hello, new Greeting("Ada", ""));
             InstanceView result = client.awaitCompletion(id, Duration.ofSeconds(10));
@@ -344,9 +341,11 @@ class OrderHandlers implements OrderSteps {
 }
 ```
 
-Publish it with `client.register(orders)`, and bind the steps on a worker with
-`new Worker(client, "w").registerHandler(new OrderHandlers())` — the worker fetches the graph and matches
-against it; it is never given the topology.
+Publish it and bind its steps in one call, `client.register(orders, new OrderHandlers())`, then
+`client.start()` to run the worker the client created for them; either call takes `WorkerOptions`.
+For more than one worker per process, or a worker in a process that does not publish, publish with
+`client.register(orders)` and bind on `new Worker(client, "w").registerHandler(new OrderHandlers())`.
+Either way the worker fetches the graph and matches against it; it is never given the topology.
 A `combine` node (`merge`) must have an explicit handler, whose return is the COMPLETE post-join
 context. Its parameters are found **by type**, in any order: each takes the arm whose last step
 produces its type, and a parameter whose type no arm produces receives the pre-fork context. Arms of

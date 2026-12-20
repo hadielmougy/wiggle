@@ -3,7 +3,6 @@ package demo;
 
 import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
-import com.wiggle.client.worker.Worker;
 import com.wiggle.core.InstanceView;
 
 import java.time.Duration;
@@ -26,11 +25,9 @@ public final class Hello {
         FlowSpec hello = FlowSpec.define("hello", 1, Greeting.class, GreetingSteps.class,
                 (f, s) -> f.thenApply(s::greet));
 
-        try (WiggleClient client = new WiggleClient("localhost:8080");
-             Worker worker = new Worker(client, "hello-worker")
-                     .registerHandler("hello", new GreetingHandler())) {
-            client.register(hello);
-            worker.start();
+        try (WiggleClient client = new WiggleClient("localhost:8080")) {
+            client.register(hello, new GreetingHandler());
+            client.start();
 
             String id = client.start(hello, new Greeting("Ada", ""));
             InstanceView result = client.awaitCompletion(id, Duration.ofSeconds(10));
