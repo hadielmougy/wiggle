@@ -718,6 +718,11 @@ public final class JdbcStorage implements Storage {
             );
             CREATE INDEX IF NOT EXISTS ix_search_attr_s ON wf_search_attr (workflow, name, s_val);
             CREATE INDEX IF NOT EXISTS ix_search_attr_n ON wf_search_attr (workflow, name, n_val);
+            """),
+            // Arrivals so far at the barrier of the group a fork token spawned, on that fork token's
+            // row. Only the join writes it: no token write names the column.
+            new Migration(40, "join-arrival-count", """
+            ALTER TABLE wf_token ADD COLUMN IF NOT EXISTS join_arrived INT NOT NULL DEFAULT 0;
             """));
 
     /** How {@link #migrate()} treats pending schema changes. */
@@ -2170,13 +2175,15 @@ public final class JdbcStorage implements Storage {
         }
 
         @Override
-        public List<String> joinStacksAt(String instanceId, String nodeId) {
-            return h.createQuery("SELECT join_stack FROM wf_token "
-                            + "WHERE instance_id=:id AND node_id=:node AND status='JOINED'")
-                    .bind("id", instanceId)
-                    .bind("node", nodeId)
-                    .mapTo(String.class)
-                    .list();
+        public long arriveAtJoin(String forkTokenId) {
+            String bump = "UPDATE wf_token SET join_arrived=join_arrived+1 WHERE id=:id";
+            Optional<Long> arrived = dialect.supportsReturning()
+                    ? h.createQuery(bump + " RETURNING join_arrived").bind("id", forkTokenId).mapTo(Long.class).findOne()
+                    : h.createUpdate(bump).bind("id", forkTokenId).execute() == 1
+                            ? h.createQuery("SELECT join_arrived FROM wf_token WHERE id=:id")
+                                    .bind("id", forkTokenId).mapTo(Long.class).findOne()
+                            : Optional.empty();
+            return arrived.orElseThrow(() -> new IllegalStateException("no fork token " + forkTokenId));
         }
 
         @Override

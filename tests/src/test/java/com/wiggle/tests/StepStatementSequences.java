@@ -45,6 +45,9 @@ public abstract class StepStatementSequences {
     /** The statements that hand {@code tasks} ready tasks to a worker, before reading their instances. */
     protected abstract List<String> claim(int tasks);
 
+    /** The statements that count one arrival at a join. */
+    protected abstract List<String> arrive();
+
     private JdbcStorage storage;
     private final StatementLog log = new StatementLog();
     private JdbcStorage.Observation observation;
@@ -80,6 +83,12 @@ public abstract class StepStatementSequences {
         Map<String, Object> last(Map<String, Object> ctx);
     }
 
+    /** One step per item, the items collected. */
+    interface EachSteps {
+        Map<String, Object> each(Map<String, Object> item);
+        Map<String, Object> collect(Map<String, Object> base, List<Map<String, Object>> items);
+    }
+
     private FlowSpec linear() {
         FlowSpec flow = FlowSpec.define("seq-" + Ids.next("wf"), 1, Map.class, ThreeSteps.class,
                 (f, s) -> f.thenApply(s::a).thenApply(s::b).thenApply(s::c));
@@ -100,8 +109,22 @@ public abstract class StepStatementSequences {
         return flow;
     }
 
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private FlowSpec fannedOut() {
+        FlowSpec flow = FlowSpec.define("seq-each-" + Ids.next("wf"), 1, Map.class, EachSteps.class, (f, s) -> f
+                .thenForEach("items", Map.class, b -> b.thenApply(s::each))
+                .combine(s::collect));
+        registering.register(flow.definition());
+        log.take();
+        return flow;
+    }
+
     private static final List<String> START = List.of("INSERT wf_instance", "INSERT wf_event", "INSERT wf_token", COMMIT);
     private static final List<String> GRAPH = List.of("SELECT wf_graph_node", "SELECT wf_definition");
+    /** The arrival that completes a join: its arrivals read and settled, the fork's payload read,
+     *  the continuation inserted. */
+    private static final List<String> BARRIER = List.of("SELECT wf_token", "UPDATE wf_token", "SELECT wf_token",
+            "INSERT wf_token");
     private static final List<String> FINISH = List.of("SELECT wf_token", "UPDATE wf_instance", "INSERT wf_event");
 
     /** A report that completes its task and readies the next one. */
@@ -164,12 +187,34 @@ public abstract class StepStatementSequences {
         Map<String, List<String>> expected = new LinkedHashMap<>();
         expected.put("a1", step(List.of()));
         expected.put("b1", step(List.of()));
-        expected.put("a2", step(List.of("SELECT wf_token")));
-        expected.put("b2", step(List.of("SELECT wf_token", "SELECT wf_token", "UPDATE wf_token",
-                "SELECT wf_token", "INSERT wf_token")));
+        expected.put("a2", step(arrive()));
+        expected.put("b2", step(concat(arrive(), BARRIER)));
         expected.put("merge", step(List.of()));
         expected.put("last", step(FINISH));
         assertEquals(expected, reports);
+    }
+
+    @Test @DisplayName("each item's arrival at a forEach join costs the same, however many arrived before it")
+    void forEachJoin() {
+        int width = 6;
+        FlowSpec flow = fannedOut();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (int i = 0; i < width; i++) items.add(Map.of("i", i));
+        registering.start(flow.name(), flow.version(), Map.of("items", items), null);
+        List<TaskActivation> batch = registering.poll(WORKER, flow.definition().workerQueues(), width, null);
+        assertEquals(width, batch.size(), "every item ready at once");
+        log.take();
+
+        List<List<String>> arrivals = new ArrayList<>();
+        for (TaskActivation task : batch) {
+            report(registering, task);
+            arrivals.add(log.take());
+        }
+
+        List<List<String>> expected = new ArrayList<>();
+        for (int i = 1; i < width; i++) expected.add(step(arrive()));
+        expected.add(step(concat(arrive(), BARRIER)));
+        assertEquals(expected, arrivals);
     }
 
     private static void report(WorkflowEngine engine, TaskActivation task) {

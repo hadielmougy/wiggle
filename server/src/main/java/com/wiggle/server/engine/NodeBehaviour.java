@@ -156,10 +156,7 @@ abstract class NodeBehaviour {
             String group = s.token().currentJoinGroup();
             int expected = expectedAt(s.node(), group);
             Tokens.markJoined(s.tx(), s.token(), s.now());
-            long arrived = s.tx().joinStacksAt(s.inst().id, s.node().id()).stream()
-                    // TODO: evaluate postgres expression to count on the server side rather than pulling all the rows and counting here
-                    .filter(stack -> group.equals(Rows.Token.innermostJoinGroup(stack)))
-                    .count();
+            long arrived = group == null ? 1 : s.tx().arriveAtJoin(forkTokenId(group));
             if (arrived < expected) return true;
             List<Rows.Token> atBarrier = joinedAtBarrier(s.tx(), s.inst(), s.node(), group);
             Tokens.settleAll(s.tx(), atBarrier, s.now());
@@ -234,9 +231,13 @@ abstract class NodeBehaviour {
          *  pops the children's frame. Empty for a group whose fork token is gone. */
         private static TokenPayload forkPayload(Tx tx, String group) {
             if (group == null) return TokenPayload.EMPTY;
+            return tx.findToken(forkTokenId(group)).map(f -> f.payload).orElse(TokenPayload.EMPTY);
+        }
+
+        /** The token that spawned {@code group}: a static fork's group is its id, a dynamic one's "id#n". */
+        private static String forkTokenId(String group) {
             int hash = group.lastIndexOf('#');
-            String forkTokenId = hash < 0 ? group : group.substring(0, hash);
-            return tx.findToken(forkTokenId).map(f -> f.payload).orElse(TokenPayload.EMPTY);
+            return hash < 0 ? group : group.substring(0, hash);
         }
     }
 

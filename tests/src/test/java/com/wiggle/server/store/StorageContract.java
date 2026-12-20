@@ -812,27 +812,27 @@ abstract class StorageContract {
     }
 
     @Test
-    @DisplayName("joinStacksAt counts the arrivals parked at one barrier")
-    void joinStacksAtSeesOnlyTheParkedTokens() {
+    @DisplayName("arriveAtJoin counts each fork group's arrivals on its own, and token writes leave the count alone")
+    void arriveAtJoinCountsPerForkToken() {
         Instance i = instance(id("wf"));
-        Token arrivedA = token(i, NodeKind.JOIN, TokenStatus.JOINED, null);
-        arrivedA.nodeId = "j1";
-        arrivedA.joinStack = "fork-1";
-        Token arrivedB = token(i, NodeKind.JOIN, TokenStatus.JOINED, null);
-        arrivedB.nodeId = "j1";
-        arrivedB.joinStack = "fork-1";
-        Token elsewhere = token(i, NodeKind.JOIN, TokenStatus.JOINED, null);
-        elsewhere.nodeId = "j2";
-        elsewhere.joinStack = "fork-9";
-        Token stillRunning = token(i, NodeKind.TASK, TokenStatus.READY, id("q"));
-        stillRunning.nodeId = "j1";
-        stillRunning.joinStack = "fork-1";
-        store(i, arrivedA, arrivedB, elsewhere, stillRunning);
+        Token fork = token(i, NodeKind.FORK, TokenStatus.DONE, null);
+        Token otherFork = token(i, NodeKind.FORK, TokenStatus.DONE, null);
+        store(i, fork, otherFork);
 
-        assertEquals(List.of("fork-1", "fork-1"), storage.inTx(tx -> tx.joinStacksAt(i.id, "j1")),
-                "both arrivals at this barrier, and neither the token still running nor the other node");
-        assertEquals(List.of("fork-9"), storage.inTx(tx -> tx.joinStacksAt(i.id, "j2")));
-        assertTrue(storage.inTx(tx -> tx.joinStacksAt(i.id, "j3")).isEmpty());
+        assertEquals(1L, arrive(fork.id));
+        assertEquals(2L, arrive(fork.id));
+        assertEquals(1L, arrive(otherFork.id), "another group counts from its own zero");
+
+        fork.updatedAt = fork.updatedAt + 1;
+        storage.inTxVoid(tx -> tx.updateToken(fork));
+        storage.inTxVoid(tx -> tx.updateTokens(List.of(fork, otherFork)));
+        assertEquals(3L, arrive(fork.id), "rewriting the fork row keeps its arrivals");
+
+        assertThrows(RuntimeException.class, () -> arrive(id("tok")), "a group whose fork token does not exist");
+    }
+
+    private long arrive(String forkTokenId) {
+        return storage.<Long>inTx(tx -> tx.arriveAtJoin(forkTokenId));
     }
 
     @Test

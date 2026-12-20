@@ -26,8 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link StepStatementSequences} on a real PostgreSQL: a task is locked with its instance in one
- * joined {@code FOR UPDATE}, and a claim is one {@code UPDATE ... SKIP LOCKED} for any number of
- * tasks. Opt-in, as {@link PostgresClaimTest}:
+ * joined {@code FOR UPDATE}, a claim is one {@code UPDATE ... SKIP LOCKED} for any number of tasks,
+ * and a join counts an arrival in one {@code UPDATE ... RETURNING}. Opt-in, as {@link PostgresClaimTest}:
  *
  * <pre>
  *   WIGGLE_TEST_PG_URL=jdbc:postgresql://localhost:5433/wiggle \
@@ -53,6 +53,10 @@ class StepStatementsTest extends StepStatementSequences {
 
     @Override protected List<String> claim(int tasks) {
         return List.of("UPDATE wf_token FOR UPDATE SKIP LOCKED");
+    }
+
+    @Override protected List<String> arrive() {
+        return List.of("UPDATE wf_token");
     }
 
     /** One step; a worker binds it by name. */

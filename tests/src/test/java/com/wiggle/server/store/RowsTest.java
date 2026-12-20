@@ -93,14 +93,17 @@ class RowsTest {
         }
 
         @Test
-        @DisplayName("innermostJoinGroup parses a raw stack exactly as currentJoinGroup reads the row")
-        void innermostJoinGroupIsTheSameParse() {
-            for (String stack : new String[] {null, "", "g1", "g1,g2", "g1,g2,g3", ",g2", "g1,"}) {
-                Token t = new Token();
-                t.joinStack = stack;
-                assertEquals(t.currentJoinGroup(), Token.innermostJoinGroup(stack),
-                        "the row and the raw parse must agree for stack " + stack);
-            }
+        @DisplayName("currentJoinGroup is the join stack's last segment, null when unscoped")
+        void currentJoinGroupIsTheLastSegment() {
+            Token t = new Token();
+            t.joinStack = null;
+            assertNull(t.currentJoinGroup());
+            t.joinStack = "";
+            assertNull(t.currentJoinGroup());
+            t.joinStack = "g1";
+            assertEquals("g1", t.currentJoinGroup());
+            t.joinStack = "g1,g2,g3";
+            assertEquals("g3", t.currentJoinGroup());
         }
 
         @Test

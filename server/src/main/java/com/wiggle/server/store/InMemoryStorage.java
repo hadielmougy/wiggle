@@ -115,6 +115,8 @@ public final class InMemoryStorage implements Storage {
     private final Map<String, Rows.AuthRole> authRoles = new TreeMap<>();
     private final Map<String, Rows.AuthSession> authSessions = new HashMap<>();
     private final Map<String, Rows.AuthCredential> authCredentials = new TreeMap<>();
+    /** Arrivals so far at each fork group's barrier, by fork token id. Guarded by the global lock. */
+    private final Map<String, Long> joinArrivals = new HashMap<>();
     /** The search documents, by instance id. Guarded by the global lock. */
     private final TreeMap<String, Rows.SearchDoc> searchDocs = new TreeMap<>();
     private final List<Rows.AuthAudit> authAudit = new ArrayList<>();
@@ -448,14 +450,9 @@ public final class InMemoryStorage implements Storage {
         }
 
         @Override
-        public List<String> joinStacksAt(String instanceId, String nodeId) {
-            NavigableMap<String, Token> byId = tokensByInstance.get(instanceId);
-            if (byId == null) return List.of();
-            List<String> out = new ArrayList<>();
-            for (Token t : byId.values()) {
-                if (t.status == TokenStatus.JOINED && nodeId.equals(t.nodeId)) out.add(t.joinStack);
-            }
-            return out;
+        public long arriveAtJoin(String forkTokenId) {
+            if (!tokens.containsKey(forkTokenId)) throw new IllegalStateException("no fork token " + forkTokenId);
+            return joinArrivals.merge(forkTokenId, 1L, Long::sum);
         }
 
         @Override public List<Token> claimTasks(String workerId, ClaimFilter filter, int max, long now,
@@ -676,6 +673,7 @@ public final class InMemoryStorage implements Storage {
                 if (byId != null) {
                     for (Token t : byId.values()) {
                         tokens.remove(t.id);
+                        joinArrivals.remove(t.id);
                         readyTasks.remove(t);
                     }
                 }
