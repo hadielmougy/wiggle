@@ -249,7 +249,7 @@ class NoTableScanTest {
         tx.tokensOf(inst.id);
         tx.lockInstanceOf(task.id);
         tx.lockTask(task.id);
-        tx.joinStacksAt(inst.id, node);
+        tx.arriveAtJoin(task.id);
         tx.joinedAt(inst.id, node);
         tx.awaitingSignal(inst.id, "s");
         tx.pendingSignals(10);

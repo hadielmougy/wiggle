@@ -172,7 +172,12 @@ public interface Tx extends ReadTx, GraphStore {
         return true;
     }
 
-    List<String> joinStacksAt(String instanceId, String nodeId);
+    /**
+     * Counts one more arrival at the barrier of the fork group {@code forkTokenId} spawned and
+     * returns the arrivals so far, this one included. The count is kept beside the fork token and
+     * no other write touches it; the caller holds the instance lock, so arrivals never race.
+     */
+    long arriveAtJoin(String forkTokenId);
 
     /** The instance's JOINED tokens parked at {@code nodeId}, by id. */
     default List<Token> joinedAt(String instanceId, String nodeId) {
