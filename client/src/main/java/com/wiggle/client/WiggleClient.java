@@ -3,6 +3,7 @@ package com.wiggle.client;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.worker.PollResult;
 import com.wiggle.client.worker.Worker;
+import com.wiggle.client.worker.WorkerOptions;
 import com.wiggle.core.NodeKind;
 import com.wiggle.core.Tls;
 import com.wiggle.proto.*;
@@ -19,11 +20,19 @@ import io.github.shield.internal.RetriesExhaustedException;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class WiggleClient implements AutoCloseable {
 
     private final ManagedChannel channel;
     private final WiggleControlPlaneGrpc.WiggleControlPlaneBlockingStub stub;
+
+    private static final AtomicInteger WORKERS = new AtomicInteger();
+    private final String workerId = "worker-" + ProcessHandle.current().pid() + "-" + WORKERS.incrementAndGet();
+    private final Object workerLock = new Object();
+    private final List<Bound> bound = new ArrayList<>();
+    private WorkerOptions workerOptions = WorkerOptions.defaults();
+    private Worker worker;
 
     /**
      * Connects with TLS if {@code WIGGLE_TLS_*} is configured, otherwise plaintext, presenting the
@@ -91,6 +100,68 @@ public final class WiggleClient implements AutoCloseable {
     public void register(FlowSpec flowSpec) {
         register(flowSpec, false);
     }
+
+    /**
+     * Publishes {@code flowSpec} and binds {@code handlers} to it on this client's worker, which the
+     * first such call creates with {@link WorkerOptions#defaults()}. The worker serves every version
+     * of the flow and polls from {@link #start()} until {@link #close()}. Handlers are bound before
+     * the worker starts; registering one after it fails.
+     */
+    public void register(FlowSpec flowSpec, Object handlers) {
+        register(flowSpec, handlers, null);
+    }
+
+    /**
+     * {@link #register(FlowSpec, Object)}, running the worker with {@code options}; null keeps the
+     * options it has. Options given later, here or to {@link #start(WorkerOptions)}, replace them.
+     */
+    public void register(FlowSpec flowSpec, Object handlers, WorkerOptions options) {
+        Objects.requireNonNull(handlers, "handlers");
+        synchronized (workerLock) {
+            if (worker != null && worker.isRunning()) {
+                throw new IllegalStateException("the worker is running; register handlers before start()");
+            }
+            register(flowSpec);
+            Bound b = new Bound(flowSpec.name(), handlers);
+            bound.add(b);
+            try {
+                if (worker == null || (options != null && !options.equals(workerOptions))) {
+                    newWorker(options == null ? workerOptions : options);
+                } else {
+                    worker.registerHandler(b.flow(), b.handlers());
+                }
+            } catch (RuntimeException e) {
+                bound.remove(b);
+                throw e;
+            }
+        }
+    }
+
+    /** Starts the worker that {@link #register(FlowSpec, Object)} created; a running worker is left as it is. */
+    public void start() {
+        start(null);
+    }
+
+    /** {@link #start()}, running the worker with {@code options}; null keeps the options it has. */
+    public void start(WorkerOptions options) {
+        synchronized (workerLock) {
+            if (worker == null) {
+                throw new IllegalStateException("no handlers to run; register(flowSpec, handlers) first");
+            }
+            if (worker.isRunning()) return;
+            if (options != null && !options.equals(workerOptions)) newWorker(options);
+            worker.start();
+        }
+    }
+
+    private void newWorker(WorkerOptions options) {
+        Worker w = new Worker(this, workerId, options);
+        for (Bound b : bound) w.registerHandler(b.flow(), b.handlers());
+        worker = w;
+        workerOptions = options;
+    }
+
+    private record Bound(String flow, Object handlers) {}
 
     /**
      * Publishes a topology at the version it declares. Re-registering the same graph is a no-op;
@@ -612,7 +683,11 @@ public final class WiggleClient implements AutoCloseable {
         }
     }
 
+    /** Stops the worker, letting its in-flight steps finish and report, then closes the channel. */
     @Override public void close() {
+        synchronized (workerLock) {
+            if (worker != null) worker.close();
+        }
         channel.shutdownNow();
         try {
             channel.awaitTermination(1, TimeUnit.SECONDS);
