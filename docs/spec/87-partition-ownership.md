@@ -112,7 +112,8 @@ fence. Two owners MUST NOT both commit writes for one partition under different 
 
 **WGL-PART-024** (MUST) An owner whose fence fails, or whose renewal fails, MUST stop taking batches
 for that partition at once and answer every command in its mailbox with a retryable error carrying
-the partition, so the caller retries through the router.
+the partition, so the caller retries through the router. That error MUST map to `UNAVAILABLE`, the
+status [WGL-API-007](70-api.md#1-general-rules) already makes retryable.
 
 **WGL-PART-025** (SHOULD) The fence SHOULD be the only statement partitioning adds to a batch, so its
 cost falls per batch, not per step.
@@ -143,6 +144,20 @@ already holds, so an owner applies a batch without opening a nested transaction.
 **WGL-PART-035** (MAY) Inside a fenced owner transaction, `Tx.lockInstance` MAY read the instance
 without a row lock ([§8](#8-the-spike), variant C2). It MUST keep the row lock on the legacy path.
 
+**WGL-PART-036** (MUST) A mailbox MUST hold at most `WIGGLE_PARTITION_MAILBOX_MAX` commands (default
+4,096). A command that finds its mailbox full MUST be answered at once with `RESOURCE_EXHAUSTED` and
+MUST NOT be applied. A forwarding node MUST pass that answer back to its caller unchanged.
+
+**WGL-PART-037** (MUST) A caller that loses an owner's answer and retries MUST be safe without a
+request table: a retried report, fail or heartbeat meets the conflict check of
+[WGL-ENG-064](30-engine.md), and a retried signal or cancel meets the instance's state. Partitioning
+MUST NOT add a durable record of commands received.
+
+**WGL-PART-038** (MUST) A batch whose commit outcome is unknown (`AMBIGUOUS`,
+[WGL-STOR-080](80-storage.md)) MUST answer every command of the batch as the locked path answers an
+unknown commit today ([WGL-API-007](70-api.md#1-general-rules)), and MUST NOT be replayed one command
+at a time.
+
 ## 5. Routing
 
 **WGL-PART-040** (MUST) A node that receives a command for a partitioned id MUST read the partition
@@ -159,7 +174,7 @@ take:
 | Call | Why it stays |
 |---|---|
 | `PollTasks` claim | `FOR UPDATE SKIP LOCKED` on `READY` token rows ([chapter 80](80-storage.md)) |
-| `ExtendLease` / heartbeat | writes one `RUNNING` token row's lease |
+| `HeartbeatTask` | writes one `RUNNING` token row's lease |
 
 Every other write of a partitioned instance — `ReportSteps`, `FailTask`, `SignalInstance`,
 `CancelInstance`, the portal's cancel and retry, event triggers — MUST be routed.
@@ -186,6 +201,7 @@ with the leader: they start new instances or delete finished ones, and neither n
 | `WIGGLE_PARTITION_LEASE_MILLIS` | `10000` | Ownership lease. |
 | `WIGGLE_PARTITION_BATCH_MAX` | `64` | Commands per batch. |
 | `WIGGLE_PARTITION_LINGER_MICROS` | `0` | How long a batch waits for more commands. |
+| `WIGGLE_PARTITION_MAILBOX_MAX` | `4096` | Commands one partition's mailbox holds before it refuses more. |
 | `WIGGLE_PARTITION_VARIANT` | `c2` | Spike only: `c0`, `c1` or `c2` ([§8](#8-the-spike)). |
 
 ## 8. The spike
@@ -259,7 +275,25 @@ are reconsidered.
 | Kafka Streams, state in RocksDB, database as a projection | yes | changelog topic | small (`Tx` over a state store) | Kafka |
 | Aeron transport, state in local RocksDB | yes | **none** | small | Aeron |
 | Aeron Cluster, Raft-replicated state machine | yes | Raft log | **large**: clock, ids and timers must come from the log | Aeron Cluster per partition group |
+| Grouping fork-arm reports on the locked path (`SiblingReports`, #265) | partly | database | small | none |
+| A durable request journal applied in batches | yes (waits) | database, written twice | medium | none |
+| Work stealing between owners | no: two writers per instance again | database | medium | none |
 | **Partition ownership (this chapter)** | yes (waits) | database | small to medium | none |
+
+`SiblingReports` (#265, draft, parked) applied same-instance reports that arrived while a leader held
+the lock inside the leader's transaction. Locally it cut lock waiters from 8.9 to 0.2; on 16 vCPU
+Cloud SQL it moved `lockTask` only from 7.59 to 6.72 ms and left the ceiling where it was, because a
+fast lock grant closes the group before the sibling arrives. An owner groups by construction rather
+than by timing.
+
+A durable journal (every command inserted into a table, then applied and deleted) would acknowledge
+a command before applying it, at the cost of a second write and its WAL on every step, when
+`wf_token` inserts are already the second-largest cost at the ceiling. [WGL-PART-003](#1-model) and
+[WGL-PART-037](#4-the-owner) give the same durability without it.
+
+Stealing commands between nodes would let two nodes write one instance at once, which brings back
+the lock this chapter removes. A partition moves only when its owner's lease lapses or the live node
+set changes ([WGL-PART-020](#3-ownership-and-fencing)).
 
 Partition ownership is spiked first because it needs no new infrastructure and tests directly
 whether lock contention is the bottleneck. A log-based design (Kafka Streams, or a Zeebe-style
