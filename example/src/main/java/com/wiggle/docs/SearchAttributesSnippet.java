@@ -24,8 +24,8 @@ public final class SearchAttributesSnippet {
 
     static void query(WiggleClient client) {
         // docs:begin query
-        // EU orders of 1000 or more: the attributes need the workflow, the words are optional
-        WiggleClient.SearchResult r = client.search("", "regional-orders", null, null, null, 50, false, List.of(
+        // EU orders of 1000 or more: the attributes need the workflow
+        WiggleClient.SearchResult r = client.search("regional-orders", null, null, null, 50, false, List.of(
                 AttributeFilter.eq("region", "eu"),
                 AttributeFilter.ge("total", 1000)));
         // docs:end query

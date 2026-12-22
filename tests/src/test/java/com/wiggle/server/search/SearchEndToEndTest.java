@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Search through a running server: the indexer feeds documents from the event log, a search finds
- * instances by what their context says, only within what the caller may read, and a purged instance
- * stays findable, marked purged.
+ * instances by exact filters, only within what the caller may read, and a purged instance stays
+ * findable, marked purged.
  */
 class SearchEndToEndTest {
 
@@ -55,33 +55,33 @@ class SearchEndToEndTest {
         return r.hits().stream().map(WiggleClient.SearchHit::instanceId).toList();
     }
 
-    @Test @DisplayName("an instance is found by the words in its context, its correlation id, and its filters")
-    void findsByContext() throws Exception {
+    @Test @DisplayName("instances are found by workflow and status, newest first, and follow their status")
+    void findsByFilters() throws Exception {
         try (WiggleServer server = new WiggleServer(config(true, ServerConfig.GrpcAuth.OFF)).start();
              WiggleClient c = new WiggleClient(server.baseUrl(), Tls.Options.DISABLED, false, null)) {
             c.register(ORDERS);
             c.register(BILLING);
-            String ada = c.start("orders", Map.of("customer", "Ada Lovelace", "city", "London"), null, "order-1001");
-            String alan = c.start("orders", Map.of("customer", "Alan Turing", "city", "London"), null, "order-1002");
+            String ada = c.start("orders", Map.of("customer", "Ada Lovelace"), null, "order-1001");
+            String alan = c.start("orders", Map.of("customer", "Alan Turing"), null, "order-1002");
             String bill = c.start("billing", Map.of("customer", "Ada Lovelace"), null, null);
 
-            SearchResult r = await(() -> c.search("lovelace", null, null, null, null, 10, false), x -> x.hits().size() == 2);
-            assertEquals(Set.of(ada, bill), Set.copyOf(ids(r)));
-            assertEquals(List.of(ada), ids(c.search("ada london", null, null, null, null, 10, false)), "every word is needed");
-            assertEquals(List.of(bill), ids(c.search("lovelace", "billing", null, null, null, 10, false)));
-            assertEquals(List.of(alan), ids(c.search("order 1002", null, null, null, null, 10, false)),
-                    "the correlation id is searchable");
-            assertEquals(2, c.search("london", "orders", "RUNNING", null, null, 10, false).hits().size());
+            SearchResult r = await(() -> c.search(null, null, null, null, 10, false), x -> x.hits().size() == 3);
+            assertEquals(Set.of(ada, alan, bill), Set.copyOf(ids(r)));
+            assertEquals(List.of(bill), ids(c.search("billing", null, null, null, 10, false)));
+            assertEquals(Set.of(ada, alan), Set.copyOf(ids(c.search("orders", "RUNNING", null, null, 10, false))));
+            assertEquals("order-1001", c.search("orders", null, null, null, 10, false).hits().stream()
+                    .filter(h -> h.instanceId().equals(ada)).findFirst().orElseThrow().correlationId());
 
             c.cancel(alan, "customer called");
-            await(() -> c.search("london", "orders", "CANCELLED", null, null, 10, false), x -> x.hits().size() == 1);
-            assertEquals(List.of(alan), ids(c.search("customer called", null, null, null, null, 10, false)),
-                    "the termination reason is searchable once the cancellation is indexed");
+            assertEquals(List.of(alan), ids(await(() -> c.search("orders", "CANCELLED", null, null, 10, false),
+                    x -> x.hits().size() == 1)), "the status follows the instance once the cancellation is indexed");
+            assertEquals(List.of(alan), ids(c.search("orders", null, null, null, 10, false)).subList(0, 1),
+                    "the most recently changed instance comes first");
 
             server.engine().purgeTerminalInstancesOlderThan(0, 100);
-            WiggleClient.SearchHit purged = c.search("turing", null, null, null, null, 10, false).hits().getFirst();
+            WiggleClient.SearchHit purged = c.search("orders", "CANCELLED", null, null, 10, false).hits().getFirst();
             assertTrue(purged.purged(), "a purged instance is still found, and shown as purged");
-            assertFalse(c.search("lovelace", "orders", null, null, null, 10, false).hits().getFirst().purged());
+            assertFalse(c.search("orders", "RUNNING", null, null, 10, false).hits().getFirst().purged());
         }
     }
 
@@ -97,10 +97,10 @@ class SearchEndToEndTest {
                 admin.register(BILLING);
                 String order = admin.start("orders", Map.of("note", "rhubarb"), null, null);
                 admin.start("billing", Map.of("note", "rhubarb"), null, null);
-                await(() -> admin.search("rhubarb", null, null, null, null, 10, false), x -> x.hits().size() == 2);
+                await(() -> admin.search(null, null, null, null, 10, false), x -> x.hits().size() == 2);
 
-                assertEquals(List.of(order), ids(orders.search("rhubarb", null, null, null, null, 10, false)));
-                assertEquals(List.of(), ids(orders.search("rhubarb", "billing", null, null, null, 10, false)),
+                assertEquals(List.of(order), ids(orders.search(null, null, null, null, 10, false)));
+                assertEquals(List.of(), ids(orders.search("billing", null, null, null, 10, false)),
                         "asking for a workflow it may not read finds nothing");
             }
         }
@@ -112,7 +112,7 @@ class SearchEndToEndTest {
              WiggleClient c = new WiggleClient(server.baseUrl(), Tls.Options.DISABLED, false, null)) {
             assertTrue(server.search().isEmpty());
             assertEquals(409, assertThrows(WiggleApiException.class,
-                    () -> c.search("x", null, null, null, null, 10, false)).status());
+                    () -> c.search(null, null, null, null, 10, false)).status());
         }
     }
 
@@ -122,7 +122,7 @@ class SearchEndToEndTest {
             .searchAttribute("priority", AttrType.BOOLEAN, "priority")
             .thenApply(s::work));
 
-    @Test @DisplayName("instances are found by the search attributes their flow declares, with or without words")
+    @Test @DisplayName("instances are found by the search attributes their flow declares")
     void findsByDeclaredAttributes() throws Exception {
         try (WiggleServer server = new WiggleServer(config(true, ServerConfig.GrpcAuth.OFF)).start();
              WiggleClient c = new WiggleClient(server.baseUrl(), Tls.Options.DISABLED, false, null)) {
@@ -132,29 +132,29 @@ class SearchEndToEndTest {
             String us = c.start("shipments", Map.of("customer", Map.of("region", "US"), "total", 80.5, "priority", false, "note", "fragile"), null, null);
             c.start("orders", Map.of("customer", Map.of("region", "EU")), null, null);
 
-            await(() -> c.search("", "shipments", null, null, null, 10, false), x -> x.hits().size() == 2);
-            await(() -> c.search("", "orders", null, null, null, 10, false), x -> x.hits().size() == 1);
+            await(() -> c.search("shipments", null, null, null, 10, false), x -> x.hits().size() == 2);
+            await(() -> c.search("orders", null, null, null, 10, false), x -> x.hits().size() == 1);
 
-            assertEquals(List.of(eu), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(eu), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.eq("region", "EU")))));
-            assertEquals(List.of(eu), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(eu), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.gt("total", 100)))));
-            assertEquals(List.of(us), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(us), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.lt("total", new java.math.BigDecimal("80.51"))))));
-            assertEquals(List.of(us), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(us), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.eq("priority", false)))));
-            assertEquals(List.of(eu), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(eu), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.eq("region", "EU"), AttributeFilter.ge("total", 120)))));
-            assertEquals(List.of(), ids(c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(List.of(), ids(c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.eq("region", "EU"), AttributeFilter.lt("total", 100)))));
-            assertEquals(Set.of(eu, us), Set.copyOf(ids(c.search("fragile", "shipments", null, null, null, 10, false,
-                    List.of(AttributeFilter.ge("total", 0))))), "words and attributes together");
+            assertEquals(Set.of(eu, us), Set.copyOf(ids(c.search("shipments", "RUNNING", null, null, 10, false,
+                    List.of(AttributeFilter.ge("total", 0))))), "status and attributes together");
 
-            WiggleApiException noWorkflow = assertThrows(WiggleApiException.class, () -> c.search("", null, null, null, null, 10, false,
+            WiggleApiException noWorkflow = assertThrows(WiggleApiException.class, () -> c.search(null, null, null, null, 10, false,
                     List.of(AttributeFilter.eq("region", "EU"))));
             assertEquals(400, noWorkflow.status());
             assertTrue(noWorkflow.getMessage().contains("workflow"), noWorkflow.getMessage());
-            assertEquals(400, assertThrows(WiggleApiException.class, () -> c.search("", "shipments", null, null, null, 10, false,
+            assertEquals(400, assertThrows(WiggleApiException.class, () -> c.search("shipments", null, null, null, 10, false,
                     List.of(AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU"),
                             AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU"),
                             AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU"), AttributeFilter.eq("region", "EU")))).status(),

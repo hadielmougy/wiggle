@@ -257,19 +257,23 @@ public final class Rows {
 
     /**
      * An instance as the search shards hold it: derived from its instance shard, never the source of
-     * truth. {@code text} is what full-text queries match; {@code updatedAt} is the instance's own, so
-     * an older copy never replaces a newer one. {@code attributes} are the values its flow declares
+     * truth. {@code updatedAt} is the instance's own, so an older copy never replaces a newer one. {@code attributes} are the values its flow declares
      * for search, by name: a String, Long, BigDecimal or Boolean.
      */
     public record SearchDoc(String instanceId, String workflow, int version, String status, String correlationId,
-                            String text, long createdAt, long updatedAt, Map<String, Object> attributes) {
+                            long createdAt, long updatedAt, Map<String, Object> attributes) {
+        /** The order a search answers in: the most recently changed instance first, then by id so the order is total. */
+        public static final java.util.Comparator<SearchDoc> NEWEST_FIRST = java.util.Comparator
+                .comparingLong(SearchDoc::updatedAt).reversed()
+                .thenComparing(SearchDoc::instanceId);
+
         public SearchDoc {
             attributes = attributes == null ? Map.of() : Map.copyOf(attributes);
         }
 
         public SearchDoc(String instanceId, String workflow, int version, String status, String correlationId,
-                         String text, long createdAt, long updatedAt) {
-            this(instanceId, workflow, version, status, correlationId, text, createdAt, updatedAt, Map.of());
+                         long createdAt, long updatedAt) {
+            this(instanceId, workflow, version, status, correlationId, createdAt, updatedAt, Map.of());
         }
     }
 
@@ -300,12 +304,11 @@ public final class Rows {
     }
 
     /**
-     * A search: the words {@code text} must all contain (blank: any document), and filters applied
-     * inside each shard's query. {@code workflows} null means every workflow ({@link Scope#ALL}); {@code from}/{@code to}
+     * A search: filters applied inside each shard's query, every one an exact condition. {@code workflows} null means every workflow ({@link Scope#ALL}); {@code from}/{@code to}
      * bound {@code updatedAt}, null for open. {@code attributes} must all hold; they are declared per
      * flow, so they need {@code workflows} to be exactly one name.
      */
-    public record SearchQuery(String text, Scope workflows, String status, Long from, Long to,
+    public record SearchQuery(Scope workflows, String status, Long from, Long to,
                               int limit, List<AttrFilter> attributes) {
         public static final int MAX_ATTRIBUTE_FILTERS = 8;
 
@@ -322,8 +325,8 @@ public final class Rows {
             }
         }
 
-        public SearchQuery(String text, Scope workflows, String status, Long from, Long to, int limit) {
-            this(text, workflows, status, from, to, limit, List.of());
+        public SearchQuery(Scope workflows, String status, Long from, Long to, int limit) {
+            this(workflows, status, from, to, limit, List.of());
         }
 
         /** The one workflow the attribute filters apply to. */
@@ -331,9 +334,6 @@ public final class Rows {
             return workflows.names().iterator().next();
         }
     }
-
-    /** One match, best first by {@code score}, then newest. */
-    public record SearchHit(SearchDoc doc, double score) { }
 
     /** A signed-in session. Only a hash of its token is stored, so a read of the table signs no one in. */
     public record AuthSession(String idHash, String user, long expiresAt, long createdAt) { }

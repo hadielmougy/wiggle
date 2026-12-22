@@ -607,12 +607,12 @@ public final class JdbcStorage implements Storage {
             CREATE INDEX IF NOT EXISTS ix_search_doc_updated ON wf_search_doc (updated_at);
             CREATE INDEX IF NOT EXISTS ix_search_doc_workflow ON wf_search_doc (workflow, updated_at);
             """),
-            // Full-text matching where the database has it: a word vector kept by the database itself.
+            // Full-text matching, removed by migration 41: a database that has not run it skips it.
             new Migration(30, "search-doc-fulltext", """
             ALTER TABLE wf_search_doc ADD COLUMN IF NOT EXISTS tsv tsvector
               GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED;
             CREATE INDEX IF NOT EXISTS ix_search_doc_tsv ON wf_search_doc USING GIN (tsv);
-            """, Dialect::supportsFullText),
+            """, dialect -> false),
             // Embeddings, one per instance and model, beside their document on a search shard; and on
             // the home shard, the registry of the models being built, served or retired. Dropped by 38.
             new Migration(31, "search-vectors", """
@@ -715,6 +715,12 @@ public final class JdbcStorage implements Storage {
             // row. Only the join writes it: no token write names the column.
             new Migration(40, "join-arrival-count", """
             ALTER TABLE wf_token ADD COLUMN IF NOT EXISTS join_arrived INT NOT NULL DEFAULT 0;
+            """),
+            // Full-text search is removed: the document's text, and the word vector and GIN index
+            // derived from it, which go with the column.
+            new Migration(41, "drop-search-text", """
+            ALTER TABLE wf_search_doc DROP COLUMN IF EXISTS tsv;
+            ALTER TABLE wf_search_doc DROP COLUMN IF EXISTS text;
             """));
 
     /** How {@link #migrate()} treats pending schema changes. */
@@ -1644,12 +1650,12 @@ public final class JdbcStorage implements Storage {
 
         @Override public boolean upsertSearchDoc(Rows.SearchDoc d) {
             String update = "UPDATE wf_search_doc SET workflow=:workflow,version=:version,status=:status,"
-                    + "correlation_id=:correlationId,text=:text,created_at=:created,updated_at=:updated "
+                    + "correlation_id=:correlationId,created_at=:created,updated_at=:updated "
                     + "WHERE instance_id=:id AND updated_at<=:updated";
             boolean wrote = bindSearchDoc(h.createUpdate(update), d).execute() > 0
                     || bindSearchDoc(h.createUpdate(dialect.insertIgnore("INSERT INTO wf_search_doc "
-                            + "(instance_id,workflow,version,status,correlation_id,text,created_at,updated_at) VALUES "
-                            + "(:id,:workflow,:version,:status,:correlationId,:text,:created,:updated)")), d).execute() > 0
+                            + "(instance_id,workflow,version,status,correlation_id,created_at,updated_at) VALUES "
+                            + "(:id,:workflow,:version,:status,:correlationId,:created,:updated)")), d).execute() > 0
                     || bindSearchDoc(h.createUpdate(update), d).execute() > 0;   // another writer inserted it first
             if (wrote) writeSearchAttributes(d);
             return wrote;
@@ -1678,7 +1684,6 @@ public final class JdbcStorage implements Storage {
                     .bind("version", d.version())
                     .bind("status", d.status())
                     .bind("correlationId", d.correlationId())
-                    .bind("text", d.text())
                     .bind("created", d.createdAt())
                     .bind("updated", d.updatedAt());
         }
@@ -1755,7 +1760,7 @@ public final class JdbcStorage implements Storage {
                         return null;
                     }).list();
             return docs.stream().map(d -> new Rows.SearchDoc(d.instanceId(), d.workflow(), d.version(), d.status(),
-                    d.correlationId(), d.text(), d.createdAt(), d.updatedAt(),
+                    d.correlationId(), d.createdAt(), d.updatedAt(),
                     attributes.getOrDefault(d.instanceId(), Map.of()))).toList();
         }
 
@@ -1766,41 +1771,23 @@ public final class JdbcStorage implements Storage {
         }
 
         private static final String SEARCH_COLUMNS =
-                "instance_id,workflow,version,status,correlation_id,text,created_at,updated_at";
+                "instance_id,workflow,version,status,correlation_id,created_at,updated_at";
 
         private static Rows.SearchDoc searchDoc(ResultSet rs) throws SQLException {
             return new Rows.SearchDoc(rs.getString("instance_id"), rs.getString("workflow"), rs.getInt("version"),
-                    rs.getString("status"), rs.getString("correlation_id"), rs.getString("text"),
+                    rs.getString("status"), rs.getString("correlation_id"),
                     rs.getLong("created_at"), rs.getLong("updated_at"));
         }
 
-        /**
-         * With full-text support, the database matches and ranks ({@code ts_rank} over the
-         * {@code simple} configuration: words as written, no stemming). Without it, the filtered
-         * documents are matched word by word here, as the in-memory store does.
-         */
-        @Override public List<Rows.SearchHit> searchDocs(Rows.SearchQuery q) {
-            boolean text = q.text() != null && !q.text().isBlank();
+        @Override public List<Rows.SearchDoc> searchDocs(Rows.SearchQuery q) {
             StringBuilder where = new StringBuilder(" WHERE 1=1");
             where.append(workflowFilter(q.workflows(), "workflow"));
             if (q.status() != null) where.append(" AND status=:status");
             if (q.from() != null) where.append(" AND updated_at>=:from");
             if (q.to() != null) where.append(" AND updated_at<=:to");
             for (int i = 0; i < q.attributes().size(); i++) where.append(attributeFilter(q.attributes().get(i), i));
-            Query query;
-            if (dialect.supportsFullText()) {
-                String sql = text
-                        ? "SELECT " + SEARCH_COLUMNS + ", ts_rank(tsv, plainto_tsquery('simple', :text)) AS score "
-                          + "FROM wf_search_doc" + where + " AND tsv @@ plainto_tsquery('simple', :text) "
-                          + "ORDER BY score DESC, updated_at DESC, instance_id LIMIT :limit"
-                        : "SELECT " + SEARCH_COLUMNS + ", 0 AS score FROM wf_search_doc" + where
-                          + " ORDER BY updated_at DESC, instance_id LIMIT :limit";
-                query = h.createQuery(sql).bind("limit", q.limit());
-                if (text) query.bind("text", q.text());
-            } else {
-                query = h.createQuery("SELECT " + SEARCH_COLUMNS + ", 0 AS score FROM wf_search_doc" + where
-                        + " ORDER BY updated_at DESC, instance_id");
-            }
+            Query query = h.createQuery("SELECT " + SEARCH_COLUMNS + " FROM wf_search_doc" + where
+                    + " ORDER BY updated_at DESC, instance_id LIMIT :limit").bind("limit", q.limit());
             bindWorkflows(query, q.workflows());
             if (q.status() != null) query.bind("status", q.status());
             if (q.from() != null) query.bind("from", q.from());
@@ -1812,13 +1799,7 @@ public final class JdbcStorage implements Storage {
                 query.bind("av" + i, f.value() instanceof Number n ? attributeNumber(n)
                         : (Object) String.valueOf(f.value()));
             }
-            List<Rows.SearchHit> hits = dialect.supportsFullText()
-                    ? query.map((rs, ctx) -> new Rows.SearchHit(searchDoc(rs), rs.getDouble("score"))).list()
-                    : com.wiggle.server.store.SearchText.match(query.map((rs, ctx) -> searchDoc(rs)).list(), q.text(), q.limit());
-            List<Rows.SearchDoc> docs = withAttributes(hits.stream().map(Rows.SearchHit::doc).toList());
-            List<Rows.SearchHit> out = new ArrayList<>(hits.size());
-            for (int i = 0; i < hits.size(); i++) out.add(new Rows.SearchHit(docs.get(i), hits.get(i).score()));
-            return out;
+            return withAttributes(query.map((rs, ctx) -> searchDoc(rs)).list());
         }
 
         /** The condition that the document has attribute {@code f}, as a semi-join on the value index. */

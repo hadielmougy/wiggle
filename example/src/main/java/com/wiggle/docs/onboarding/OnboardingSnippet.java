@@ -95,7 +95,7 @@ public final class OnboardingSnippet {
 
     static void search(WiggleClient client) {
         // docs:begin search
-        WiggleClient.SearchResult r = client.search("ada lovelace", "order-fulfilment", null, null, null, 20, false);
+        WiggleClient.SearchResult r = client.search("order-fulfilment", "FAILED", null, null, 20, false);
         for (WiggleClient.SearchHit hit : r.hits()) {
             System.out.println(hit.instanceId() + " " + hit.status() + (hit.purged() ? " (purged)" : ""));
         }

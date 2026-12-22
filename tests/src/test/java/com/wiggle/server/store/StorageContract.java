@@ -1773,84 +1773,81 @@ abstract class StorageContract {
 
     // -- WGL-SHARD-191/194: search documents on a search shard --
 
-    private Rows.SearchDoc searchDoc(String id, String workflow, String status, String text, long updatedAt) {
-        return new Rows.SearchDoc(id, workflow, 1, status, null, text, updatedAt, updatedAt);
+    private Rows.SearchDoc searchDoc(String id, String workflow, String status, long updatedAt) {
+        return new Rows.SearchDoc(id, workflow, 1, status, null, updatedAt, updatedAt);
     }
 
     @Test
     @DisplayName("a search document is replaced only by one at least as new")
     void searchDocUpsert() {
         String id = id("wfi");
-        String word = "w" + run;
-        assertTrue((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, "wf", "RUNNING", word + " first", ANCIENT + 10))));
-        assertFalse((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, "wf", "RUNNING", word + " stale", ANCIENT + 5))),
+        String wf = "upsert-" + run;
+        assertTrue((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, wf, "RUNNING", ANCIENT + 10))));
+        assertFalse((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, wf, "FAILED", ANCIENT + 5))),
                 "an older copy, delivered late, does not replace the newer one");
-        assertTrue((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, "wf", "COMPLETED", word + " second", ANCIENT + 20))));
-        List<Rows.SearchHit> hits = storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(word, null, null, null, null, 10)));
-        assertEquals(1, hits.size());
-        assertEquals("COMPLETED", hits.getFirst().doc().status());
-        assertTrue(hits.getFirst().doc().text().contains("second"));
+        assertEquals("RUNNING", storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(Scope.of(wf), null, null, null, 10)))
+                .getFirst().status());
+        assertTrue((boolean) storage.inTx(tx -> tx.upsertSearchDoc(searchDoc(id, wf, "COMPLETED", ANCIENT + 20))));
+        List<Rows.SearchDoc> docs = storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(Scope.of(wf), null, null, null, 10)));
+        assertEquals(1, docs.size());
+        assertEquals("COMPLETED", docs.getFirst().status());
         storage.inTx(tx -> { tx.deleteSearchDoc(id); return null; });
-        assertTrue(storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(word, null, null, null, null, 10))).isEmpty());
+        assertTrue(storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(Scope.of(wf), null, null, null, 10))).isEmpty());
     }
 
     @Test
     @DisplayName("a search scoped to prefixes finds only the workflows under them, wildcards in a prefix taken literally")
     void searchDocPrefixScope() {
-        String word = "p" + run;
-        String acmeOrders = id("wfi"), acmeBilling = id("wfi"), acme = id("wfi"), acmex = id("wfi"),
-                globex = id("wfi"), underscore = id("wfi");
+        String acme = "acme" + run, globex = "globex" + run, underscored = "ac_e" + run;
+        String acmeOrders = id("wfi"), acmeBilling = id("wfi"), acmeBare = id("wfi"), acmex = id("wfi"),
+                globexOrders = id("wfi"), underscore = id("wfi");
         storage.inTx(tx -> {
-            tx.upsertSearchDoc(searchDoc(acmeOrders, "acme.orders", "RUNNING", word, ANCIENT + 1));
-            tx.upsertSearchDoc(searchDoc(acmeBilling, "acme.billing", "RUNNING", word, ANCIENT + 2));
-            tx.upsertSearchDoc(searchDoc(acme, "acme", "RUNNING", word, ANCIENT + 3));
-            tx.upsertSearchDoc(searchDoc(acmex, "acmex.orders", "RUNNING", word, ANCIENT + 4));
-            tx.upsertSearchDoc(searchDoc(globex, "globex.orders", "RUNNING", word, ANCIENT + 5));
-            tx.upsertSearchDoc(searchDoc(underscore, "ac_e.orders", "RUNNING", word, ANCIENT + 6));
+            tx.upsertSearchDoc(searchDoc(acmeOrders, acme + ".orders", "RUNNING", ANCIENT + 1));
+            tx.upsertSearchDoc(searchDoc(acmeBilling, acme + ".billing", "RUNNING", ANCIENT + 2));
+            tx.upsertSearchDoc(searchDoc(acmeBare, acme, "RUNNING", ANCIENT + 3));
+            tx.upsertSearchDoc(searchDoc(acmex, acme + "x.orders", "RUNNING", ANCIENT + 4));
+            tx.upsertSearchDoc(searchDoc(globexOrders, globex + ".orders", "RUNNING", ANCIENT + 5));
+            tx.upsertSearchDoc(searchDoc(underscore, underscored + ".orders", "RUNNING", ANCIENT + 6));
             return null;
         });
         assertEquals(Set.of(acmeOrders, acmeBilling),
-                Set.copyOf(ids(new Rows.SearchQuery(word, Scope.parse(List.of("acme.*")), null, null, null, 10))));
-        assertEquals(Set.of(acmeOrders, acmeBilling, globex),
-                Set.copyOf(ids(new Rows.SearchQuery(word, Scope.parse(List.of("acme.*", "globex.orders")), null, null, null, 10))),
+                Set.copyOf(ids(new Rows.SearchQuery(Scope.parse(List.of(acme + ".*")), null, null, null, 10))));
+        assertEquals(Set.of(acmeOrders, acmeBilling, globexOrders),
+                Set.copyOf(ids(new Rows.SearchQuery(Scope.parse(List.of(acme + ".*", globex + ".orders")), null, null, null, 10))),
                 "prefixes and exact names together");
-        assertEquals(List.of(underscore), ids(new Rows.SearchQuery(word, Scope.parse(List.of("ac_e.*")), null, null, null, 10)),
+        assertEquals(List.of(underscore), ids(new Rows.SearchQuery(Scope.parse(List.of(underscored + ".*")), null, null, null, 10)),
                 "an underscore in a prefix is not a wildcard");
     }
 
     @Test
-    @DisplayName("a search needs every word, ranks by how often they occur, and filters inside the query")
-    void searchDocMatching() {
-        String a = "a" + run, b = "b" + run;
-        String one = id("wfi"), many = id("wfi"), other = id("wfi"), onlyA = id("wfi");
+    @DisplayName("a search applies every filter inside the query and answers newest first")
+    void searchDocFiltering() {
+        String orders = "orders-" + run, billing = "billing-" + run;
+        Scope both = Scope.of(orders, billing);
+        String first = id("wfi"), failed = id("wfi"), other = id("wfi"), newest = id("wfi");
         storage.inTx(tx -> {
-            tx.upsertSearchDoc(searchDoc(one, "orders", "RUNNING", a + " " + b, ANCIENT + 1));
-            tx.upsertSearchDoc(searchDoc(many, "orders", "FAILED", a + " " + a + " " + a + " " + b + " " + b, ANCIENT + 2));
-            tx.upsertSearchDoc(searchDoc(other, "billing", "RUNNING", a + " " + b, ANCIENT + 3));
-            tx.upsertSearchDoc(searchDoc(onlyA, "orders", "RUNNING", "{\"note\":\"" + a + "\"}", ANCIENT + 4));
+            tx.upsertSearchDoc(searchDoc(first, orders, "RUNNING", ANCIENT + 1));
+            tx.upsertSearchDoc(searchDoc(failed, orders, "FAILED", ANCIENT + 2));
+            tx.upsertSearchDoc(searchDoc(other, billing, "RUNNING", ANCIENT + 3));
+            tx.upsertSearchDoc(searchDoc(newest, orders, "RUNNING", ANCIENT + 4));
             return null;
         });
-        List<String> both = storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(a + " " + b, null, null, null, null, 10)))
-                .stream().map(h -> h.doc().instanceId()).toList();
-        assertEquals(List.of(many, other, one), both, "both words needed; more occurrences first, then newest");
-        assertTrue(ids(new Rows.SearchQuery(a, null, null, null, null, 10)).contains(onlyA),
-                "a word inside JSON text is found");
-        assertEquals(List.of(many), ids(new Rows.SearchQuery(a + " " + b, Scope.of("orders"), "FAILED", null, null, 10)));
-        assertEquals(List.of(other), ids(new Rows.SearchQuery(a + " " + b, Scope.of("billing"), null, null, null, 10)));
-        assertEquals(List.of(), ids(new Rows.SearchQuery(a + " " + b, Scope.NONE, null, null, null, 10)), "no workflow allowed");
-        assertEquals(List.of(other, one), ids(new Rows.SearchQuery(a + " " + b, null, "RUNNING", null, null, 10)));
-        assertEquals(List.of(many), ids(new Rows.SearchQuery(a + " " + b, null, null, ANCIENT + 2, ANCIENT + 2, 10)),
+        assertEquals(List.of(newest, other, failed, first), ids(new Rows.SearchQuery(both, null, null, null, 10)),
+                "newest first");
+        assertEquals(List.of(failed), ids(new Rows.SearchQuery(Scope.of(orders), "FAILED", null, null, 10)));
+        assertEquals(List.of(other), ids(new Rows.SearchQuery(Scope.of(billing), null, null, null, 10)));
+        assertEquals(List.of(), ids(new Rows.SearchQuery(Scope.NONE, null, null, null, 10)), "no workflow allowed");
+        assertEquals(List.of(newest, other, first), ids(new Rows.SearchQuery(both, "RUNNING", null, null, 10)));
+        assertEquals(List.of(failed), ids(new Rows.SearchQuery(both, null, ANCIENT + 2, ANCIENT + 2, 10)),
                 "the time bounds are inclusive");
-        assertEquals(1, ids(new Rows.SearchQuery(a + " " + b, null, null, null, null, 1)).size(), "the limit holds");
-        assertEquals(List.of(onlyA, other), ids(new Rows.SearchQuery("", null, null, ANCIENT + 3, ANCIENT + 4, 10)),
-                "no words: newest first, by the filters alone");
+        assertEquals(List.of(newest), ids(new Rows.SearchQuery(both, null, null, null, 1)), "the limit keeps the newest");
 
         assertTrue(storage.inTx(tx -> tx.deleteSearchDocsBefore(ANCIENT + 5, 1000)) >= 4);
-        assertTrue(ids(new Rows.SearchQuery(a, null, null, null, null, 10)).isEmpty(), "retention deletes by updatedAt");
+        assertTrue(ids(new Rows.SearchQuery(both, null, null, null, 10)).isEmpty(), "retention deletes by updatedAt");
     }
 
     private List<String> ids(Rows.SearchQuery q) {
-        return storage.inTx(tx -> tx.searchDocs(q)).stream().map(h -> h.doc().instanceId()).toList();
+        return storage.inTx(tx -> tx.searchDocs(q)).stream().map(Rows.SearchDoc::instanceId).toList();
     }
 
     @Test
@@ -1859,7 +1856,7 @@ abstract class StorageContract {
         String prefix = "zz-" + run + "-";
         List<String> mine = List.of(prefix + "1", prefix + "2", prefix + "3");
         storage.inTx(tx -> {
-            mine.forEach(id -> tx.upsertSearchDoc(searchDoc(id, "wf", "RUNNING", "x", ANCIENT)));
+            mine.forEach(id -> tx.upsertSearchDoc(searchDoc(id, "wf", "RUNNING", ANCIENT)));
             return null;
         });
         List<Rows.SearchDoc> page = storage.inTx(tx -> tx.searchDocsAfter(prefix, 2));
@@ -1869,13 +1866,13 @@ abstract class StorageContract {
     }
 
     private Rows.SearchDoc attrDoc(String id, String workflow, long updatedAt, Map<String, Object> attributes) {
-        return new Rows.SearchDoc(id, workflow, 1, "RUNNING", null, "x", updatedAt, updatedAt, attributes);
+        return new Rows.SearchDoc(id, workflow, 1, "RUNNING", null, updatedAt, updatedAt, attributes);
     }
 
     private List<String> attrSearch(String workflow, Rows.AttrFilter... filters) {
-        return storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(null, Scope.of(workflow), null, null, null, 100,
+        return storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(Scope.of(workflow), null, null, null, 100,
                         List.of(filters))))
-                .stream().map(h -> h.doc().instanceId()).sorted().toList();
+                .stream().map(Rows.SearchDoc::instanceId).sorted().toList();
     }
 
     @Test
@@ -1895,8 +1892,8 @@ abstract class StorageContract {
         });
         Rows.AttrFilter region = new Rows.AttrFilter("region", Op.EQUAL, "EU");
         assertEquals(List.of(eu), attrSearch(wf, region), "text equality, in this flow only");
-        Rows.SearchDoc found = storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(null, Scope.of(wf), null, null, null,
-                100, List.of(region)))).getFirst().doc();
+        Rows.SearchDoc found = storage.inTx(tx -> tx.searchDocs(new Rows.SearchQuery(Scope.of(wf), null, null, null,
+                100, List.of(region)))).getFirst();
         assertEquals(Map.of("region", "EU", "total", 120L, "vip", true, "rate", new java.math.BigDecimal("0.25")),
                 found.attributes(), "a hit carries the attributes it was indexed with");
         assertEquals(List.of(other), attrSearch(wf + "-2", region), "each flow's documents are found under its own name");

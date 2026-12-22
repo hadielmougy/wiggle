@@ -29,7 +29,7 @@ public final class EngineDashboardData implements DashboardData {
         this(engine, cluster, null);
     }
 
-    /** @param search full-text search, or null when it is not enabled */
+    /** @param search instance search, or null when it is not enabled */
     public EngineDashboardData(WorkflowEngine engine, ClusterManager cluster, Search search) {
         this.engine = engine;
         this.cluster = cluster;
@@ -40,14 +40,14 @@ public final class EngineDashboardData implements DashboardData {
         return search != null;
     }
 
-    @Override public Optional<SearchView> search(String text, String workflow, String status, int limit,
+    @Override public Optional<SearchView> search(String workflow, String status, int limit,
                                                  boolean partialOk, Scope readable, List<AttributeFilter> attributes) {
         if (search == null) return Optional.empty();
-        Search.Result r = search.search(text, workflow, status, null, null, limit, partialOk, readable,
+        Search.Result r = search.search(workflow, status, null, null, limit, partialOk, readable,
                 attrFilters(workflow, attributes));
         return Optional.of(new SearchView(r.hits().stream()
                 .map(h -> new SearchHitView(h.instanceId(), h.workflow(), h.version(), h.status(), h.correlationId(),
-                        h.updatedAt(), h.score(), h.purged(), h.attributes()))
+                        h.updatedAt(), h.purged(), h.attributes()))
                 .toList(), r.partial()));
     }
 

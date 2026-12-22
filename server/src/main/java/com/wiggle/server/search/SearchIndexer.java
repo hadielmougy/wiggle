@@ -30,8 +30,6 @@ public final class SearchIndexer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(SearchIndexer.class.getName());
     public static final String CONSUMER = "wiggle.search";
     static final int BATCH = 500;
-    /** The most text one document carries; a longer context is cut, so one instance cannot bloat a shard. */
-    static final int MAX_TEXT = 64 * 1024;
 
     private final WorkflowEngine engine;
     private final Storage storage;
@@ -114,17 +112,11 @@ public final class SearchIndexer implements AutoCloseable {
     }
 
     /**
-     * The document for {@code inst}: its identity, as text its correlation id, context, reason and
-     * error, and the values of the search attributes its flow {@code declared}.
+     * The document for {@code inst}: its identity, and the values of the search attributes its flow
+     * {@code declared}.
      */
     static Rows.SearchDoc doc(Rows.Instance inst, List<SearchAttribute> declared) {
-        StringBuilder text = new StringBuilder();
-        if (inst.correlationId != null) text.append(inst.correlationId).append('\n');
-        if (inst.context != null) text.append(inst.context.json()).append('\n');
-        if (inst.terminationReason != null) text.append(inst.terminationReason).append('\n');
-        if (inst.error != null) text.append(inst.error);
-        String t = text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text.toString();
-        return new Rows.SearchDoc(inst.id, inst.workflow, inst.version, inst.status.name(), inst.correlationId, t,
+        return new Rows.SearchDoc(inst.id, inst.workflow, inst.version, inst.status.name(), inst.correlationId,
                 inst.createdAt, inst.updatedAt,
                 declared.isEmpty() ? Map.of() : SearchAttribute.extractAll(declared, inst.context.raw()));
     }

@@ -20,11 +20,11 @@
 
 (defn- attribute-filtering? [f]
   (and (get-in @db [:auth :searchEnabled]) (seq (:workflow f)) (seq (api/attribute-params (:attrs f)))
-       (or (= :text (:search-by f)) (empty? (:search f)))))
+       (empty? (:search f))))
 
 (defn load-instances! []
   (let [f (:filter @db)]
-    (if (or (attribute-filtering? f) (and (= :text (:search-by f)) (seq (:search f))))
+    (if (attribute-filtering? f)
       (-> (api/search-instances f)
           (.then #(swap! db assoc :instances (:hits %) :partial (:partial %)))
           (.catch st/on-error))

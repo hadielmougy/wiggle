@@ -430,10 +430,9 @@ public final class DashboardServlet extends HttpServlet {
         json(res, 200, Map.of("ok", true));
     }
 
-    /** Full-text search, limited to the workflows the caller may read. */
+    /** Search by exact filters, limited to the workflows the caller may read. */
     private void search(HttpServletRequest req, HttpServletResponse res) throws IOException {
-        DashboardData.SearchView found = data.search(trimToNull(req.getParameter("q")),
-                trimToNull(req.getParameter("workflow")), trimToNull(req.getParameter("status")),
+        DashboardData.SearchView found = data.search(trimToNull(req.getParameter("workflow")), trimToNull(req.getParameter("status")),
                 parseInt(req.getParameter("limit"), 50), "true".equals(req.getParameter("partial")),
                 Permissions.readable(principal(req).permissions()), attributeFilters(req)).orElse(null);
         if (found == null) { error(res, 404, "search is not enabled on this deployment"); return; }
@@ -446,7 +445,6 @@ public final class DashboardServlet extends HttpServlet {
             m.put("status", h.status());
             m.put("correlationId", h.correlationId());
             m.put("updatedAt", h.updatedAt());
-            m.put("score", h.score());
             m.put("purged", h.purged());
             m.put("attributes", h.attributes());
             hits.add(m);

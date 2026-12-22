@@ -322,15 +322,16 @@ public final class InMemoryStorage implements Storage {
             return searchDocs.tailMap(afterId == null ? "" : afterId, false).values().stream().limit(max).toList();
         }
 
-        @Override public List<Rows.SearchHit> searchDocs(Rows.SearchQuery q) {
-            List<Rows.SearchDoc> filtered = searchDocs.values().stream()
+        @Override public List<Rows.SearchDoc> searchDocs(Rows.SearchQuery q) {
+            return searchDocs.values().stream()
                     .filter(d -> q.workflows().matches(d.workflow()))
                     .filter(d -> q.status() == null || q.status().equals(d.status()))
                     .filter(d -> q.from() == null || d.updatedAt() >= q.from())
                     .filter(d -> q.to() == null || d.updatedAt() <= q.to())
                     .filter(d -> SearchAttributes.matches(d.attributes(), q.attributes()))
+                    .sorted(Rows.SearchDoc.NEWEST_FIRST)
+                    .limit(q.limit())
                     .toList();
-            return SearchText.match(filtered, q.text(), q.limit());
         }
 
         @Override public void insertInstance(Instance i) { instances.put(i.id, i.clone()); }

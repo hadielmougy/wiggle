@@ -105,6 +105,6 @@ final class ServerBundle {
 
     public WorkflowEngine engine() { return engine; }
 
-    /** Full-text search, or null when search is not enabled. */
+    /** Instance search, or null when search is not enabled. */
     public Search search() { return search; }
 }
