@@ -75,7 +75,7 @@ home shard. A node configured with a different `P` for a shard MUST refuse to st
 out of scope ([§10](#10-out-of-scope)).
 
 **WGL-PART-015** (MUST) Client libraries that read ids MUST accept the `p` segment and MUST NOT
-interpret it. The shared fixtures (`conformance/shard-ids-v1.json`) MUST gain cases for it.
+interpret it. The shared fixtures (`tests/src/test/resources/com/wiggle/core/shard-ids-v1.json`) MUST gain cases for it.
 
 **WGL-PART-016** (MUST) Legacy instances MUST keep the locked path: any node applies their writes
 under the instance lock, as today, until they finish or are purged.

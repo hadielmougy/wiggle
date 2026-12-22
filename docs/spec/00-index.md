@@ -95,7 +95,7 @@ semantics of [chapter 30](30-engine.md).
 
 **WGL-GEN-004** (MUST) A conforming **client library** may implement any subset of the RPCs, but
 whatever it implements MUST follow chapter 70, and — where it mints or reads instance ids — MUST
-pass the shared fixtures in `conformance/shard-ids-v1.json`
+pass the shared fixtures in `tests/src/test/resources/com/wiggle/core/shard-ids-v1.json`
 ([WGL-SHARD-165](85-sharding.md#15-dropping-the-coordinator)).
 *Verified by:* `core/ShardIdsConformanceTest`.
 
