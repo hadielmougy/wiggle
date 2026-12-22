@@ -1,0 +1,29 @@
+  calls  | total_s | mean_ms |  rows   |                                                                              query                                                                               
+---------+---------+---------+---------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 1944600 |  5093.8 |   2.619 | 1944600 | SELECT t.*, i.id AS i_id,i.workflow AS i_workflow,i.version AS i_version,i.correlation_id AS i_correlation_id,i.status AS i_status,i.term_reason AS i_term_reaso
+ 6319950 |  1810.2 |   0.286 | 6319950 | INSERT INTO wf_token (id,instance_id,workflow,version,node_id,kind,status,activity,queue,attempt,available_at,lease_owner,lease_expires,join_stack,last_error,cr
+   96668 |  1234.9 |  12.775 | 1944600 | UPDATE wf_token SET status=$8,lease_owner=$1,lease_expires=$2,updated_at=$3,started_at=$4,finished_at=$9 WHERE id IN (SELECT id FROM wf_token WHERE status=$10 A
+ 2430750 |   876.9 |   0.361 | 2430750 | UPDATE wf_instance SET status=$1,term_reason=$2,error=$3,context=$4,updated_at=$5,revision=revision+$7 WHERE id=$6
+ 1944600 |   797.2 |   0.410 | 1944600 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  972300 |   491.2 |   0.505 |  972300 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  486150 |   192.0 |   0.395 |  486150 | INSERT INTO wf_instance (id,workflow,version,correlation_id,status,term_reason,error,context,created_at,updated_at,revision,parent_token_id) VALUES ($1,$2,$3,$4
+  972300 |   185.6 |   0.191 |  972300 | INSERT INTO wf_event (instance_id,workflow,version,correlation_id,type,node_id,payload_ver,payload,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "se
+  972300 |   134.5 |   0.138 |  972300 | UPDATE wf_token SET join_arrived=join_arrived+$2 WHERE id=$1 RETURNING join_arrived
+ 1947108 |    88.7 |   0.046 | 1947108 | SELECT * FROM wf_instance WHERE id=$1
+  486150 |    46.9 |   0.097 |       0 | SELECT $2 FROM wf_token WHERE instance_id=$1 AND status IN ($3,$4,$5,$6,$7) LIMIT $8
+  486150 |    29.8 |   0.061 |  972300 | SELECT * FROM wf_token WHERE instance_id=$1 AND node_id=$2 AND status=$3 ORDER BY id
+  486150 |    25.5 |   0.052 |  486150 | SELECT * FROM wf_token WHERE id=$1
+      29 |     6.9 | 237.202 |    9807 | SELECT * FROM wf_instance WHERE $4=$5 AND workflow=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3
+     431 |     2.5 |   5.777 |       0 | SELECT * FROM wf_token WHERE status='RUNNING' AND lease_expires>0 AND lease_expires<$1 ORDER BY lease_expires LIMIT $2
+    2508 |     0.2 |   0.084 |    5783 | SELECT * FROM wf_token WHERE instance_id=$1 ORDER BY id
+      14 |     0.1 |  10.145 |      14 | SELECT default_version, installed_version FROM pg_catalog.pg_available_extensions WHERE name = $1
+       9 |     0.0 |   4.706 |       9 | SELECT fingerprint, fingerprint_algo FROM wf_definition WHERE name=$1 AND version=$2 FOR UPDATE
+      14 |     0.0 |   0.777 |      14 | SELECT COALESCE(sum(psat.n_tup_upd), $1) AS total_update_count, COALESCE(sum(psat.n_tup_hot_upd), $2) AS hot_update_count, COALESCE(sum(psat.n_tup_newpage_upd),
+      86 |     0.0 |   0.109 |      86 | UPDATE wf_node SET leader=$1 WHERE id=$2
+      14 |     0.0 |   0.517 |      14 | SELECT sum(psat.autovacuum_count) AS total_autovacuum_count, sum(psat.autoanalyze_count) AS total_autoanalyze_count, (SELECT psd.stats_reset FROM pg_stat_databa
+     429 |     0.0 |   0.016 |       0 | SELECT * FROM wf_auth_audit WHERE seq>$1 ORDER BY seq LIMIT $2
+     431 |     0.0 |   0.012 |       0 | SELECT * FROM wf_schedule WHERE next_fire_at<=$1 ORDER BY next_fire_at LIMIT $2
+      86 |     0.0 |   0.050 |      86 | UPDATE wf_node SET name=$1,last_heartbeat=$2,workers=$3,topology_generation=$4 WHERE id=$5
+      14 |     0.0 |   0.283 |      14 | SELECT COALESCE(SUM(pg_stat_get_live_tuples(c.oid)), $1) AS n_live_tup, COALESCE(SUM(pg_stat_get_dead_tuples(c.oid)), $2) AS n_dead_tup, current_timestamp FROM 
+(25 rows)
+

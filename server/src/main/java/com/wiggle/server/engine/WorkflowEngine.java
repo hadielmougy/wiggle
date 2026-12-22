@@ -8,6 +8,8 @@ import com.wiggle.server.store.Rows.LockedTask;
 import com.wiggle.server.store.Rows.Token;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Predicate;
 
 /**
@@ -60,12 +62,26 @@ public final class WorkflowEngine {
     private final NodeBehaviourFactory nodeBehaviourFactory;
     private final StepChain stepChain;
     private final LocalAsyncBatch localAsyncBatch;
+    private final Partitioning partitioning;
+    /** Null when partitioning is off. */
+    private final ReportMailboxes mailboxes;
 
     public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis) {
         this(storage, definitions, defaultLeaseMillis, InstanceIds.onShard(0));
     }
 
     public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis, InstanceIds idMinter) {
+        this(storage, definitions, defaultLeaseMillis, idMinter, Partitioning.OFF);
+    }
+
+    /**
+     * @param partitioning when on, root instances are minted into partitions and the reports of a
+     *                     partitioned instance are applied through that partition's mailbox (spec chapter 87)
+     */
+    public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis, InstanceIds idMinter,
+                          Partitioning partitioning) {
+        this.partitioning           = partitioning;
+        if (partitioning.on()) idMinter = InstanceIds.partitioned(idMinter, partitioning.partitions());
         this.definitions            = definitions;
         this.queries                = new Queries(storage, pollers);
         this.defaultLeaseMillis     = defaultLeaseMillis;
@@ -79,6 +95,13 @@ public final class WorkflowEngine {
         this.stepChain              = new StepChain(instances, nodeBehaviourFactory, definitions, loopMaxIterations, defaultLeaseMillis,
                 Spawns.Limits.fromEnv());
         this.localAsyncBatch        = new LocalAsyncBatch(stepChain, definitions);
+        this.mailboxes              = partitioning.on() ? new ReportMailboxes(partitioning, this::applyBatch) : null;
+        if (mailboxes != null) mailboxes.startLogging(10_000);
+    }
+
+    /** The partition mailboxes' counters, or null when partitioning is off. */
+    ReportMailboxes.Stats mailboxStats() {
+        return mailboxes == null ? null : mailboxes.stats();
     }
 
     public DefinitionRegistry definitions() { return definitions; }
@@ -301,15 +324,18 @@ public final class WorkflowEngine {
     /** The same, for a caller that serves only the queues {@code queues} accepts (null: every queue). */
     public ReportOutcome report(Run run, Predicate<String> queues) {
         if (run.steps.isEmpty()) throw EngineException.badRequest("report requires at least one step");
-        return transactions.inTx(run.startTaskId, raw -> buffered(raw, tx -> {
-            LockedTask task = Tokens.lock(tx, run.startTaskId);
-            Tokens.requireQueue(task.token(), queues);
-            ExecutionMode mode = definitions.executionMode(tx, task.inst().workflow, task.inst().version);
-            if (compensated(tx, task, run)) {
-                return new ReportOutcome(task.inst().status.name(), 0, null);
-            }
-            return stepChain.apply(tx, task, run, ExecutionModes.chainsBack(mode));
-        }));
+        return transactions.inTx(run.startTaskId, raw -> buffered(raw, tx -> reportIn(tx, run, queues)));
+    }
+
+    /** One report, inside a transaction the caller holds. */
+    private ReportOutcome reportIn(Tx tx, Run run, Predicate<String> queues) {
+        LockedTask task = Tokens.lock(tx, run.startTaskId);
+        Tokens.requireQueue(task.token(), queues);
+        ExecutionMode mode = definitions.executionMode(tx, task.inst().workflow, task.inst().version);
+        if (compensated(tx, task, run)) {
+            return new ReportOutcome(task.inst().status.name(), 0, null);
+        }
+        return stepChain.apply(tx, task, run, ExecutionModes.chainsBack(mode));
     }
 
     /**
@@ -325,6 +351,96 @@ public final class WorkflowEngine {
     /** The same, for a caller that serves only the queues {@code queues} accepts (null: every queue). */
     public Map<String, RunResult> report(List<Run> runs, Predicate<String> queues) {
         requireWellFormed(runs);
+        if (mailboxes != null) return reportThroughMailboxes(runs, queues);
+        return reportLocked(runs, queues);
+    }
+
+    /**
+     * Each run of a partitioned instance goes to its partition's mailbox and is answered once its
+     * batch commits; a run of a legacy instance, or one whose mailbox is full, takes the locked path.
+     */
+    private Map<String, RunResult> reportThroughMailboxes(List<Run> runs, Predicate<String> queues) {
+        Map<String, CompletableFuture<RunResult>> queued = new HashMap<>();
+        List<Run> locked = new ArrayList<>();
+        for (Run run : runs) {
+            OptionalInt partition = ShardIds.partitionOf(run.startTaskId());
+            CompletableFuture<RunResult> answer = partition.isEmpty() ? null
+                    : mailboxes.offer(transactions.shardOf(run.startTaskId()), partition.getAsInt(), run, queues);
+            if (answer != null) queued.put(run.startTaskId(), answer);
+            else locked.add(run);
+        }
+        Map<String, RunResult> direct = locked.isEmpty() ? Map.of() : reportLocked(locked, queues);
+        Map<String, RunResult> results = new LinkedHashMap<>();
+        for (Run run : runs) {
+            CompletableFuture<RunResult> answer = queued.get(run.startTaskId());
+            if (answer == null) {
+                results.put(run.startTaskId(), direct.get(run.startTaskId()));
+                continue;
+            }
+            try {
+                results.put(run.startTaskId(), answer.join());
+            } catch (CompletionException e) {
+                if (e.getCause() instanceof RuntimeException re) throw re;
+                throw e;
+            }
+        }
+        return results;
+    }
+
+    /**
+     * One partition's batch. Under {@link Partitioning.Variant#C0}, or with one command, each command
+     * commits on its own. Under {@link Partitioning.Variant#C1} the batch commits once; a batch that
+     * throws is rolled back and replayed one command per transaction, so the broken one fails alone,
+     * except when its commit's outcome is unknown, which is answered as such and not replayed.
+     */
+    private Map<String, RunResult> applyBatch(int shard, List<ReportMailboxes.Command> batch) {
+        if (partitioning.variant() == Partitioning.Variant.C0 || batch.size() == 1) return replayCommands(batch);
+        Map<String, RunResult> results;
+        try {
+            results = transactions.inShard(shard, raw -> {
+                if (!raw.transactional()) return null;
+                BufferedTx tx = BufferedTx.of(raw);
+                Map<String, RunResult> applied = new HashMap<>();
+                for (ReportMailboxes.Command c : batch) {
+                    applied.put(c.run().startTaskId(), RunResult.of(reportIn(tx, c.run(), c.queues())));
+                }
+                tx.flush();
+                return applied;
+            });
+        } catch (StorageException e) {
+            if (e.classification() != StorageException.Classification.AMBIGUOUS) {
+                return replayAfterRollback(batch, e);
+            }
+            LOG.log(System.Logger.Level.WARNING, () -> "partition batch of " + batch.size()
+                    + " on shard " + shard + ": commit outcome unknown (" + e + ")");
+            Map<String, RunResult> unknown = new HashMap<>();
+            for (ReportMailboxes.Command c : batch) {
+                unknown.put(c.run().startTaskId(), new RunResult(null, 500, "commit outcome unknown"));
+            }
+            return unknown;
+        } catch (RuntimeException e) {
+            return replayAfterRollback(batch, e);
+        }
+        return results != null ? results : replayCommands(batch);
+    }
+
+    private Map<String, RunResult> replayAfterRollback(List<ReportMailboxes.Command> batch, RuntimeException e) {
+        LOG.log(System.Logger.Level.DEBUG, () -> "partition batch of " + batch.size()
+                + " rolled back (" + e + "); replaying each report in its own transaction");
+        return replayCommands(batch);
+    }
+
+    /** Each command in its own transaction, in mailbox order. */
+    private Map<String, RunResult> replayCommands(List<ReportMailboxes.Command> batch) {
+        Map<String, RunResult> results = new HashMap<>();
+        for (ReportMailboxes.Command c : batch) {
+            results.putAll(replaySingly(List.of(c.run()), c.queues()));
+        }
+        return results;
+    }
+
+    /** {@link #report(List, Predicate)} on the instance lock: what every report does with partitioning off. */
+    private Map<String, RunResult> reportLocked(List<Run> runs, Predicate<String> queues) {
         if (runs.size() == 1) return replaySingly(runs, queues);
         Map<Integer, List<Run>> byShard = new LinkedHashMap<>();
         for (Run run : runs) {
@@ -332,7 +448,7 @@ public final class WorkflowEngine {
         }
         if (byShard.size() > 1) {
             Map<String, RunResult> merged = new HashMap<>();
-            byShard.values().forEach(group -> merged.putAll(report(group, queues)));
+            byShard.values().forEach(group -> merged.putAll(reportLocked(group, queues)));
             Map<String, RunResult> results = new LinkedHashMap<>();
             for (Run run : runs) results.put(run.startTaskId(), merged.get(run.startTaskId()));
             return results;

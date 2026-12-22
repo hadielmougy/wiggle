@@ -228,6 +228,72 @@ with the leader: they start new instances or delete finished ones, and neither n
 6. Sweeps per partition.
 7. The variant switch.
 
+### 8.4 Phase 1: the report path on one node
+
+Phase 1 builds only what a single-node ceiling run needs to tell C0 and C1 apart from today's lock:
+
+| Built | Not yet |
+|---|---|
+| The `p` segment in ids, inherited by tokens and sub-workflows (`ShardIds`). | Ownership rows, leases and the fence ([§3](#3-ownership-and-fencing)). |
+| Root instances minted into a random partition (`InstanceIds.partitioned`). | Forwarding to another node ([§5](#5-routing)): every node runs mailboxes for every partition. |
+| One mailbox per partition for `ReportSteps` (`ReportMailboxes`). | Routing `FailTask`, signals, cancels and sweeps; they keep the instance lock. |
+| C0 and C1 (`WIGGLE_PARTITION_VARIANT`); `c2` is refused. | C2, which is unsound without the fence. |
+| A log line every 10 s with batch counts, sizes and overflows. | `P` recorded on the home shard ([WGL-PART-014](#2-partitioned-ids)). |
+
+Both variants keep `FOR UPDATE`, so phase 1 is correct even with several nodes applying reports
+for one partition: they contend for the lock as they do today. Phase 1 departs from the chapter in
+three places, all on purpose:
+
+- A report whose mailbox is full is applied on the locked path, not refused with
+  `RESOURCE_EXHAUSTED` ([WGL-PART-036](#4-the-owner)).
+- Any exception in a C1 batch, an engine rejection included, rolls the batch back and replays it one
+  report per transaction ([WGL-PART-033](#4-the-owner) answers a rejection without a rollback).
+- With partitioning on, `ReportSteps` takes several runs of a non-`LOCAL_ASYNC` workflow in one call
+  through the mailbox, where the locked path refuses them.
+
+### 8.5 Phase 1 results
+
+Measured 2026-12-22 at `f2658901` with `ceiling.sh`: Cloud SQL PostgreSQL 16 on `db-custom-16-65536`,
+one `c3-standard-8` server node (pool 128), `WIGGLE_PARTITIONS=64`, the order-fulfilment workflow
+(8 steps per instance), each variant deployed fresh on one environment. Run files:
+`deploy/gcp/measurements/20261222-partition-spike/`.
+
+**Round 2: worker `c2d-standard-16`, 8 workers × 256 slots.** This is the round that counts.
+
+| | Off | C0 | C1 |
+|---|---|---|---|
+| Highest 30 s step passed | 1,800/s | 1,800/s | **2,000/s** |
+| 60 s confirm | unstable at 1,800/s | unstable at 1,800/s | unstable at 2,000/s |
+| Sustained | 1,600–1,800/s | 1,600–1,800/s | **1,800–2,000/s** (14,400–16,000 steps/s) |
+| Sojourn at 1,600/s, first half → second half | 2,953 → 4,673 ms | 2,286 → 3,299 ms | **1,028 → 1,023 ms** |
+| Submit p50 at 1,600/s | 97 ms | 6 ms | 7 ms |
+| `lockTask` per report | 5.2 ms | **0.8 ms** | 2.6 ms |
+| `wf_token` INSERT per statement | 1.16 ms | 0.19 ms | 0.29 ms |
+| Reports per batch, mean (largest) | — | 9.1 (64), committed one by one | 9.9 (64), one commit |
+| Database CPU at peak | ~76% | ~83% | **~84%** |
+| Worker VM CPU at peak | ~89% | ~99% | ~78% |
+| Server VM CPU at peak | ~84% | ~84% | ~79% |
+
+**Round 1: worker `c3-standard-8`, 4 workers × 256 slots.** Off was unstable at 1,400/s, C0 held
+1,400/s for 60 s, and C1 was unstable at 1,600/s. The worker VM reached 86–96% CPU in every
+variant, so round 1 measured the rig as much as the database and is kept only for the record.
+
+What round 2 shows:
+
+- **Lock waits were real, but removing them is not enough on its own.** C0 cut `lockTask` 6.5× and
+  token inserts 6×, and the ceiling did not move: the worker VM became the limit.
+- **Fewer commits is what moves the ceiling.** C0 and C1 drained batches of the same size; only C1
+  commits a batch once, and only C1 passed 2,000/s and stayed flat at 1,600/s.
+- **The database is close to the limit again.** Under C1 it reached ~84% CPU while the worker and
+  server sat near 78–79%. `lockTask` rose from C0's 0.8 ms to 2.6 ms because a batch holds several
+  instances' locks until its single commit, and some batches hit `WIGGLE_PARTITION_BATCH_MAX`.
+
+Against [§9](#9-go--no-go): C1 meets 14,400 steps/s in absolute terms, at the bottom of its range,
+but against the baseline on the same rig the gain is about 1.1–1.25×, short of 1.5×. The spike is
+therefore neither go nor no-go yet. The open levers, cheapest first: a larger
+`WIGGLE_PARTITION_BATCH_MAX` and a small linger on C1; then C2, which needs the fence of phase 2.
+A rig large enough to show 1.5× cleanly needs more than the sandbox's 32 vCPU global quota.
+
 ## 9. Go / no-go
 
 **Go**, and this chapter moves towards default-on, when all of these hold on 16 vCPU Cloud SQL:

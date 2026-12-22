@@ -1,0 +1,136 @@
+SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+SLF4J: Defaulting to no-operation (NOP) logger implementation
+SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+rate-ceiling bench: server=10.42.0.2:8080 stage=30s threads=256 rates=[800, 1000, 1200, 1400, 1600, 2000]
+(a worker must be running; verdicts come from probe sojourn drift)
+
+   drained (warm-up) in 2.0s — running: 0
+      probe t=0s sojourn=1162ms
+      probe t=2s sojourn=1309ms
+      probe t=4s sojourn=798ms
+      probe t=6s sojourn=259ms
+      probe t=8s sojourn=259ms
+      probe t=10s sojourn=259ms
+      probe t=12s sojourn=258ms
+      probe t=14s sojourn=258ms
+      probe t=16s sojourn=261ms
+      probe t=18s sojourn=258ms
+      probe t=20s sojourn=258ms
+      probe t=22s sojourn=259ms
+      probe t=24s sojourn=259ms
+      probe t=26s sojourn=518ms
+      probe t=28s sojourn=258ms
+rate=800/s  achieved=800/s  submit p50=3ms p99=96ms  max lag=1ms  probe sojourn first½=258ms last½=259ms (15 probes)  PASS  [stable]
+   drained (after 800/s) in 2.1s — running: 0
+      probe t=0s sojourn=259ms
+      probe t=2s sojourn=259ms
+      probe t=4s sojourn=282ms
+      probe t=6s sojourn=267ms
+      probe t=8s sojourn=258ms
+      probe t=10s sojourn=261ms
+      probe t=12s sojourn=258ms
+      probe t=14s sojourn=261ms
+      probe t=16s sojourn=261ms
+      probe t=18s sojourn=259ms
+      probe t=20s sojourn=258ms
+      probe t=22s sojourn=258ms
+      probe t=24s sojourn=258ms
+      probe t=26s sojourn=267ms
+      probe t=28s sojourn=259ms
+rate=1000/s  achieved=1000/s  submit p50=4ms p99=32ms  max lag=0ms  probe sojourn first½=261ms last½=258ms (15 probes)  PASS  [stable]
+   drained (after 1000/s) in 4.1s — running: 0
+      probe t=0s sojourn=258ms
+      probe t=2s sojourn=264ms
+      probe t=4s sojourn=910ms
+      probe t=6s sojourn=802ms
+      probe t=8s sojourn=876ms
+      probe t=10s sojourn=682ms
+      probe t=12s sojourn=798ms
+      probe t=14s sojourn=536ms
+      probe t=16s sojourn=742ms
+      probe t=18s sojourn=712ms
+      probe t=20s sojourn=629ms
+      probe t=22s sojourn=594ms
+      probe t=24s sojourn=913ms
+      probe t=26s sojourn=957ms
+      probe t=28s sojourn=1061ms
+rate=1200/s  achieved=1200/s  submit p50=17ms p99=107ms  max lag=0ms  probe sojourn first½=712ms last½=913ms (15 probes)  PASS  [stable]
+   drained (after 1200/s) in 4.2s — running: 0
+      probe t=0s sojourn=263ms
+      probe t=2s sojourn=824ms
+      probe t=4s sojourn=1437ms
+      probe t=6s sojourn=1646ms
+      probe t=8s sojourn=2569ms
+      probe t=10s sojourn=2636ms
+      probe t=12s sojourn=3208ms
+      probe t=14s sojourn=3398ms
+      probe t=16s sojourn=3999ms
+      probe t=18s sojourn=4293ms
+      probe t=20s sojourn=4754ms
+      probe t=22s sojourn=5358ms
+      probe t=24s sojourn=5564ms
+      probe t=26s sojourn=5964ms
+      probe t=28s sojourn=6259ms
+rate=1400/s  achieved=1400/s  submit p50=24ms p99=108ms  max lag=0ms  probe sojourn first½=3398ms last½=5564ms (15 probes)  PASS  [stable]
+   drained (after 1400/s) in 4.1s — running: 0
+      probe t=0s sojourn=258ms
+      probe t=2s sojourn=1644ms
+      probe t=4s sojourn=2079ms
+      probe t=6s sojourn=2966ms
+      probe t=8s sojourn=3599ms
+      probe t=10s sojourn=4602ms
+      probe t=12s sojourn=4911ms
+      probe t=14s sojourn=5506ms
+      probe t=16s sojourn=6143ms
+      probe t=18s sojourn=6876ms
+      probe t=20s sojourn=7834ms
+      probe t=22s sojourn=8016ms
+      probe t=24s sojourn=8827ms
+      probe t=26s sojourn=9172ms
+      probe t=28s sojourn=9728ms
+rate=1600/s  achieved=1600/s  submit p50=20ms p99=103ms  max lag=0ms  probe sojourn first½=5506ms last½=8827ms (15 probes)  FAIL  [sojourn drifting up — queue piling]
+   drained (after 1600/s) in 6.6s — running: 0
+   backlog at failure took 6s to drain
+
+confirming 1400/s over 60s…
+      probe t=0s sojourn=257ms
+      probe t=2s sojourn=768ms
+      probe t=4s sojourn=1412ms
+      probe t=6s sojourn=1806ms
+      probe t=8s sojourn=2379ms
+      probe t=10s sojourn=3153ms
+      probe t=12s sojourn=3972ms
+      probe t=14s sojourn=4129ms
+      probe t=16s sojourn=4694ms
+      probe t=18s sojourn=5211ms
+      probe t=20s sojourn=5553ms
+      probe t=22s sojourn=6171ms
+      probe t=24s sojourn=6517ms
+      probe t=26s sojourn=6905ms
+      probe t=28s sojourn=7397ms
+      probe t=30s sojourn=8208ms
+      probe t=32s sojourn=8788ms
+      probe t=34s sojourn=9430ms
+      probe t=36s sojourn=9759ms
+      probe t=38s sojourn=10205ms
+      probe t=40s sojourn=10689ms
+      probe t=42s sojourn=11597ms
+      probe t=44s sojourn=12144ms
+      probe t=46s sojourn=12929ms
+      probe t=48s sojourn=13658ms
+      probe t=50s sojourn=13979ms
+      probe t=52s sojourn=14690ms
+      probe t=54s sojourn=14890ms
+      probe t=56s sojourn=15362ms
+      probe t=58s sojourn=15619ms
+rate=1400/s  achieved=1400/s  submit p50=25ms p99=118ms  max lag=49ms  probe sojourn first½=8208ms last½=13979ms (30 probes)  FAIL  [sojourn drifting up — queue piling]
+   drained (after confirm) in 6.6s — running: 0
+
+== ceiling: UNSTABLE at 1400/s over 60s — the sustainable rate is just below it ==
+
+summary:
+  rate=800/s  achieved=800/s  submit p50=3ms p99=96ms  max lag=1ms  probe sojourn first½=258ms last½=259ms (15 probes)  PASS  [stable]
+  rate=1000/s  achieved=1000/s  submit p50=4ms p99=32ms  max lag=0ms  probe sojourn first½=261ms last½=258ms (15 probes)  PASS  [stable]
+  rate=1200/s  achieved=1200/s  submit p50=17ms p99=107ms  max lag=0ms  probe sojourn first½=712ms last½=913ms (15 probes)  PASS  [stable]
+  rate=1400/s  achieved=1400/s  submit p50=24ms p99=108ms  max lag=0ms  probe sojourn first½=3398ms last½=5564ms (15 probes)  PASS  [stable]
+  rate=1600/s  achieved=1600/s  submit p50=20ms p99=103ms  max lag=0ms  probe sojourn first½=5506ms last½=8827ms (15 probes)  FAIL  [sojourn drifting up — queue piling]
