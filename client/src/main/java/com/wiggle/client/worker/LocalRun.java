@@ -82,7 +82,7 @@ final class LocalRun {
         try {
             String taskId = serverTaskId;
             List<WiggleClient.StepReport> steps = List.copyOf(buffer);
-            w.outbox().deliverOrPark(lease, taskId, () -> w.client().reportSteps(taskId, leaseOwner, steps, true));
+            w.settleQueue().deliverOrPark(lease, taskId, () -> w.client().reportSteps(taskId, leaseOwner, steps, true));
             int drained = buffer.size();
             buffer.clear();
             LOG.log(System.Logger.Level.DEBUG, () -> "drained " + drained
@@ -180,7 +180,7 @@ final class LocalRun {
         // needs the leased continuation id synchronously and stays a single call.
         String taskId = serverTaskId;
         List<WiggleClient.StepReport> steps = List.copyOf(buffer);
-        ReportResult advanced = w.outbox().deliverOrPark(lease, taskId,
+        ReportResult advanced = w.settleQueue().deliverOrPark(lease, taskId,
                 () -> handback && maxBatch > 1 && w.options().crossInstanceBatching()
                         ? w.handbacks().handback(instanceId, taskId, leaseOwner, steps)
                         : w.client().reportSteps(taskId, leaseOwner, steps, handback, w.options().criteria()),
@@ -199,7 +199,7 @@ final class LocalRun {
     private void failRun(String message, boolean retryable) {
         if (!flushBeforeFailure()) return;
         String taskId = serverTaskId;
-        w.outbox().deliverOrPark(lease, taskId, () -> w.client().fail(taskId, leaseOwner, message, retryable));
+        w.settleQueue().deliverOrPark(lease, taskId, () -> w.client().fail(taskId, leaseOwner, message, retryable));
     }
 
     /**
@@ -210,7 +210,7 @@ final class LocalRun {
         if (buffer.isEmpty()) return true;
         String taskId = serverTaskId;
         List<WiggleClient.StepReport> steps = List.copyOf(buffer);
-        ReportResult advanced = w.outbox().deliverOrPark(lease, taskId,
+        ReportResult advanced = w.settleQueue().deliverOrPark(lease, taskId,
                 () -> w.client().reportSteps(taskId, leaseOwner, steps, false, w.options().criteria()),
                 () -> w.client().reportSteps(taskId, leaseOwner, steps, true));
         buffer.clear();

@@ -18,18 +18,18 @@ import java.util.function.Supplier;
  * once its lease lapsed -- is dropped, and the task re-runs elsewhere. A server that is still
  * unreachable ends the round; the rest wait for the next.
  */
-final class Outbox implements AutoCloseable {
+final class DeferredSettleQueue implements AutoCloseable {
 
-    private static final System.Logger LOG = System.getLogger(Outbox.class.getName());
+    private static final System.Logger LOG = System.getLogger(DeferredSettleQueue.class.getName());
 
     private record Parked(String taskId, Runnable settle) {}
 
     private final ConcurrentLinkedQueue<Parked> parked = new ConcurrentLinkedQueue<>();
     private final ScheduledExecutorService resender;
 
-    Outbox(String workerId, long periodMillis) {
+    DeferredSettleQueue(String workerId, long periodMillis) {
         this.resender = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "wiggle-outbox-" + workerId);
+            Thread t = new Thread(r, "wiggle-settle-queue-" + workerId);
             t.setDaemon(true);
             return t;
         });
