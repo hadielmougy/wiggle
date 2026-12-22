@@ -144,7 +144,7 @@ reads.
 
 **WGL-OPS-026** (MUST) Nodes MUST multiply availability and API capacity, never database throughput.
 
-*Verified by:* `election/LeaderElectionTest`, `tests/NodeLifecycleTest`, `server/cluster/HousekeeperTest`.
+*Verified by:* `server/cluster/election/LeaderElectionTest`, `tests/NodeLifecycleTest`, `server/cluster/HousekeeperTest`.
 
 ## 3. Registration control
 

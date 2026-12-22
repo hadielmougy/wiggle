@@ -724,7 +724,7 @@ epochs and the coordinator go, and so does [chapter 90 §9](90-ops.md).
 
 | Where | What goes |
 |---|---|
-| `settings.gradle.kts` | the `placement` and `coordinator` modules (`election` stays: it serves [WGL-OPS-022](90-ops.md)) |
+| `settings.gradle.kts` | the `placement` and `coordinator` modules (election moved into `server`; it serves [WGL-OPS-022](90-ops.md)) |
 | `proto` | `coordinator.proto` and the `CellCoordinator` service |
 | `server` | the coordinator link and the namespace/cell id minter in `ServerBundle`, `ServerConfig.namespace`/`cellId` and their copies, coordinator references in `WiggleServer`, `WorkflowEngine`, `Queries` and `Storage` |
 | `client` | `CoordinatedConnection`, `NamespaceWorker`, the coordinator factory on `WiggleConnection`, and the epoch-retry and endpoint-rewrite parts of `RpcRetry` / `EndpointRewriter` |

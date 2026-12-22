@@ -1,4 +1,4 @@
-package com.wiggle.election;
+package com.wiggle.server.cluster.election;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The election rule, which both the cell engine and the control plane now run.
+ * The election rule the cluster manager runs over the node table.
  *
  * <p>The rule is a pure function of the roster, so most of this needs no clock, no threads and no
  * store: feed it rosters and check who wins. That is the property that makes the scheme work at all
