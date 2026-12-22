@@ -1,12 +1,7 @@
 package com.wiggle.docs;
 
-import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.worker.CompensableActivity;
-import com.wiggle.client.worker.Compensation;
-import com.wiggle.client.worker.ForFlow;
-import com.wiggle.client.worker.Handles;
-import com.wiggle.client.worker.Worker;
 
 /** The code in {@code docs/saga-compensation.md}, the reference doc behind the saga pattern page. */
 public final class SagaDocSnippet {

@@ -1,23 +1,13 @@
 package com.wiggle.server.engine;
 
-import com.wiggle.core.CreatedBranch;
+import com.wiggle.core.*;
 import com.wiggle.core.CreatedBranch.BranchStep;
-import com.wiggle.core.GraphTraversal;
-import com.wiggle.core.Ids;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.ScratchKeys;
 import com.wiggle.server.store.Rows.Instance;
 import com.wiggle.server.store.Rows.Token;
 import com.wiggle.server.store.TokenPayload;
 import com.wiggle.server.store.Tx;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Branches a step creates at run time ({@code Step.create}). A spawning step is a task followed

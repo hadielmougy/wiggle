@@ -1,11 +1,6 @@
 package com.wiggle.server.search;
 
-import com.wiggle.server.store.Freshness;
-import com.wiggle.server.store.Rows;
-import com.wiggle.server.store.SearchText;
-import com.wiggle.server.store.ShardState;
-import com.wiggle.server.store.Storage;
-import com.wiggle.server.store.StorageException;
+import com.wiggle.server.store.*;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -14,11 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.*;
 
 /**
  * The search documents, spread over the search shards. A document lives on the shard that wins the

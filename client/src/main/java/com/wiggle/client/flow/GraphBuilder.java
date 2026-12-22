@@ -1,12 +1,12 @@
 package com.wiggle.client.flow;
 
 import com.wiggle.core.ExecutionMode;
-import com.wiggle.core.criteria.AttrType;
-import com.wiggle.core.criteria.DispatchAttribute;
-import com.wiggle.core.criteria.SearchAttribute;
 import com.wiggle.core.Node;
 import com.wiggle.core.NodeKind;
 import com.wiggle.core.RetryPolicy;
+import com.wiggle.core.criteria.AttrType;
+import com.wiggle.core.criteria.DispatchAttribute;
+import com.wiggle.core.criteria.SearchAttribute;
 
 import java.time.Duration;
 import java.util.ArrayList;

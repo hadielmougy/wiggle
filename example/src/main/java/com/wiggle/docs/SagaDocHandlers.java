@@ -1,7 +1,6 @@
 package com.wiggle.docs;
 
 import com.wiggle.client.worker.CompensableActivity;
-import com.wiggle.client.worker.Compensation;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.client.worker.Handles;
 import com.wiggle.docs.SagaDocSnippet.Gateway;

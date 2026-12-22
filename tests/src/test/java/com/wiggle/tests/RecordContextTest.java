@@ -1,14 +1,14 @@
 package com.wiggle.tests;
 
+import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.flow.Wiggle;
-import com.wiggle.client.WiggleClient;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.client.worker.Step;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.core.Ids;
-import com.wiggle.core.RecordMapper;
 import com.wiggle.core.InstanceView;
+import com.wiggle.core.RecordMapper;
 import com.wiggle.server.ServerConfig;
 import com.wiggle.server.WiggleServer;
 import com.wiggle.testfixtures.TestPorts;

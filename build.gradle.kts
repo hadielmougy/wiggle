@@ -1,7 +1,6 @@
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
 import com.vanniktech.maven.publish.SonatypeHost
 import java.time.Duration
-import org.gradle.plugins.signing.Sign
 
 plugins {
     java

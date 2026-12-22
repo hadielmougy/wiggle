@@ -1,11 +1,6 @@
 package com.wiggle.server.cluster.election;
 
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -175,9 +170,4 @@ public final class LeaderElection implements AutoCloseable {
         }
     }
 
-    /** The current leader as this process last computed it, or empty if it does not know. */
-    public Optional<String> leaderId() {
-        long now = System.currentTimeMillis();
-        return Optional.ofNullable(electedLeader(store.members(), now, deadAfterMillis()));
-    }
 }

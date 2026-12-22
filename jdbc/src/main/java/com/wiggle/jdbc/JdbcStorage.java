@@ -1,5 +1,11 @@
 package com.wiggle.jdbc;
 
+import com.wiggle.core.*;
+import com.wiggle.server.store.*;
+import com.wiggle.server.store.Rows.Instance;
+import com.wiggle.server.store.Rows.ServerNode;
+import com.wiggle.server.store.Rows.Token;
+import com.wiggle.server.store.StorageException.Classification;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.jdbi.v3.core.Handle;
@@ -8,20 +14,6 @@ import org.jdbi.v3.core.statement.PreparedBatch;
 import org.jdbi.v3.core.statement.Query;
 import org.jdbi.v3.core.statement.SqlStatement;
 import org.jdbi.v3.core.statement.Update;
-import com.wiggle.core.*;
-import com.wiggle.core.Doc;
-import com.wiggle.server.store.ClaimFilter;
-import com.wiggle.server.store.PayloadCodec;
-import com.wiggle.core.InstanceStatus;
-import com.wiggle.core.TokenStatus;
-import com.wiggle.server.store.Rows;
-import com.wiggle.server.store.Rows.*;
-import com.wiggle.server.store.ShardState;
-import com.wiggle.server.store.Storage;
-import com.wiggle.server.store.StorageException;
-import com.wiggle.server.store.StorageException.Classification;
-import com.wiggle.server.store.StorageUnreachableException;
-import com.wiggle.server.store.Tx;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

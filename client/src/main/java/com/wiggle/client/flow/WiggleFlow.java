@@ -1,9 +1,8 @@
 package com.wiggle.client.flow;
 
 import com.wiggle.client.worker.CompensableActivity;
-import com.wiggle.core.ExecutionMode;
-import com.wiggle.core.criteria.AttrType;
 import com.wiggle.core.RetryPolicy;
+import com.wiggle.core.criteria.AttrType;
 
 import java.time.Duration;
 import java.util.function.Function;

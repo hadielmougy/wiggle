@@ -1,23 +1,12 @@
 package com.wiggle.client.worker;
 
-import com.wiggle.core.Json;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.RecordMapper;
-import com.wiggle.core.WorkflowDefinition;
-import com.wiggle.core.ScratchKeys;
-import org.checkerframework.checker.nullness.qual.NonNull;
+import com.wiggle.core.*;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeSet;
+import java.util.*;
 
 /**
  * The worker's reflective seam: turns a {@link ForFlow @ForFlow}-annotated object into

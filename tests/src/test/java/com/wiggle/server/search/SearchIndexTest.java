@@ -1,12 +1,6 @@
 package com.wiggle.server.search;
 
-import com.wiggle.server.store.InMemoryStorage;
-import com.wiggle.server.store.Rows;
-import com.wiggle.server.store.ShardState;
-import com.wiggle.server.store.ShardedStorage;
-import com.wiggle.server.store.Storage;
-import com.wiggle.server.store.StorageException;
-import com.wiggle.server.store.Tx;
+import com.wiggle.server.store.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,10 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /** Where search documents live, how a query reads them back, and how they move when the search shards change. */
 class SearchIndexTest {

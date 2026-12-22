@@ -1,13 +1,9 @@
 package com.wiggle.tests;
 
+import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.flow.Wiggle;
-import com.wiggle.client.worker.ForFlow;
-import com.wiggle.client.worker.PermanentActivityException;
-import com.wiggle.client.WiggleClient;
-import com.wiggle.client.worker.Step;
-import com.wiggle.client.worker.Worker;
-import com.wiggle.client.worker.WorkerOptions;
+import com.wiggle.client.worker.*;
 import com.wiggle.core.*;
 import com.wiggle.server.ServerConfig;
 import com.wiggle.server.WiggleServer;

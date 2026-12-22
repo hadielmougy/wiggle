@@ -1,5 +1,4 @@
 import com.vanniktech.maven.publish.SonatypeHost
-import org.gradle.plugins.signing.Sign
 
 // wiggle-client-all: the client, fully shaded into ONE self-contained jar. gRPC, protobuf, Guava
 // and friends are relocated under `com.wiggle.shaded`, and the published POM has NO dependencies —

@@ -1,8 +1,8 @@
 package com.wiggle.tests;
 
-import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.WiggleClient;
 import com.wiggle.client.WiggleClient.WiggleApiException;
+import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.core.TaskActivation;
 import com.wiggle.server.ServerConfig;
 import com.wiggle.server.WiggleServer;
@@ -15,9 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The error contract over the wire: engine exceptions must surface to a real gRPC client with

@@ -1,10 +1,6 @@
 package com.wiggle.console;
 
-import com.wiggle.console.DashboardData.ClusterView;
-import com.wiggle.console.DashboardData.MemberView;
-import com.wiggle.console.DashboardData.ScheduleView;
-import com.wiggle.console.DashboardData.SignalView;
-import com.wiggle.console.DashboardData.TokenView;
+import com.wiggle.console.DashboardData.*;
 import com.wiggle.core.InstanceView;
 
 import java.util.LinkedHashMap;

@@ -1,10 +1,10 @@
 package com.wiggle.docs;
 
-import com.wiggle.docs.SagaSnippet.BookingSteps;
 import com.wiggle.client.worker.CompensableActivity;
 import com.wiggle.client.worker.Compensation;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.docs.SagaSnippet.Booking;
+import com.wiggle.docs.SagaSnippet.BookingSteps;
 
 /**
  * The handler half of the code published on

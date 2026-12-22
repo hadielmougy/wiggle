@@ -1,12 +1,9 @@
 package com.wiggle.server.store;
 
-import com.wiggle.core.InstanceStatus;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.TokenStatus;
-import com.wiggle.core.WorkflowDefinition;
-import com.wiggle.core.WorkflowVersion;
-import com.wiggle.server.store.Rows.*;
+import com.wiggle.core.*;
+import com.wiggle.server.store.Rows.Instance;
+import com.wiggle.server.store.Rows.ServerNode;
+import com.wiggle.server.store.Rows.Token;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;

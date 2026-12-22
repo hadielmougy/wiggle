@@ -1,11 +1,11 @@
 package com.wiggle.server.store;
 
-import com.wiggle.server.store.Rows.Instance;
 import com.wiggle.core.Node;
 import com.wiggle.core.NodeKind;
 import com.wiggle.core.TokenStatus;
-import com.wiggle.server.store.Rows.ServerNode;
 import com.wiggle.core.WorkflowVersion;
+import com.wiggle.server.store.Rows.Instance;
+import com.wiggle.server.store.Rows.ServerNode;
 import com.wiggle.server.store.Rows.Token;
 
 import java.util.List;

@@ -1,11 +1,11 @@
 package com.wiggle.server.engine;
 
+import com.wiggle.core.InstanceStatus;
 import com.wiggle.core.InstanceView;
+import com.wiggle.core.TokenStatus;
 import com.wiggle.server.store.InMemoryStorage;
 import com.wiggle.server.store.Rows.Instance;
-import com.wiggle.core.InstanceStatus;
 import com.wiggle.server.store.Rows.Token;
-import com.wiggle.core.TokenStatus;
 import com.wiggle.server.store.Storage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,9 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Holds {@link StateChart} -- and the docs generated from it -- to the code it describes. A state

@@ -1,8 +1,8 @@
 package com.wiggle.tests;
 
+import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.worker.PollResult;
-import com.wiggle.client.WiggleClient;
 import com.wiggle.core.Ids;
 import com.wiggle.core.Tls;
 import com.wiggle.server.ServerConfig;

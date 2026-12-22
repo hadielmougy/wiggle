@@ -1,22 +1,22 @@
 package com.wiggle.server;
 
 import com.wiggle.server.auth.AuthCache;
-import com.wiggle.server.search.Search;
-import com.wiggle.server.search.SearchIndex;
-import com.wiggle.server.search.SearchIndexer;
-import com.wiggle.server.store.ShardState;
-import com.wiggle.server.topology.Topology;
-import com.wiggle.server.grpc.Authorizer;
 import com.wiggle.server.cluster.ClusterManager;
 import com.wiggle.server.cluster.Housekeeper;
 import com.wiggle.server.cluster.ReplicaMonitor;
 import com.wiggle.server.engine.DefinitionRegistry;
 import com.wiggle.server.engine.InstanceIds;
 import com.wiggle.server.engine.WorkflowEngine;
+import com.wiggle.server.grpc.Authorizer;
 import com.wiggle.server.grpc.GrpcApi;
 import com.wiggle.server.http.HealthServer;
+import com.wiggle.server.search.Search;
+import com.wiggle.server.search.SearchIndex;
+import com.wiggle.server.search.SearchIndexer;
+import com.wiggle.server.store.ShardState;
 import com.wiggle.server.store.Storage;
 import com.wiggle.server.topology.Placement;
+import com.wiggle.server.topology.Topology;
 
 import java.io.IOException;
 import java.util.List;

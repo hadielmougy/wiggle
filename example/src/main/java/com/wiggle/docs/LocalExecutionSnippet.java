@@ -1,7 +1,6 @@
 package com.wiggle.docs;
 
 import com.wiggle.client.flow.FlowSpec;
-import com.wiggle.core.ExecutionMode;
 
 /** The execution-mode line quoted in {@code docs/local-execution.md}. */
 public final class LocalExecutionSnippet {

@@ -21,9 +21,7 @@ import java.sql.Statement;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Read replicas against a real PostgreSQL hot standby streaming from {@code WIGGLE_TEST_PG_URL}.

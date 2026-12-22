@@ -1,9 +1,9 @@
 package com.wiggle.docs.onboarding;
 
-import com.wiggle.docs.onboarding.OnboardingSnippet.OrderSteps;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.client.worker.Step;
 import com.wiggle.docs.onboarding.OnboardingSnippet.Order;
+import com.wiggle.docs.onboarding.OnboardingSnippet.OrderSteps;
 
 /** The handler class quoted in {@code docs/onboarding.md}. */
 // docs:begin handlers

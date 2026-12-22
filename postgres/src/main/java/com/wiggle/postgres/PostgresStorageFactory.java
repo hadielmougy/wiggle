@@ -3,11 +3,7 @@ package com.wiggle.postgres;
 import com.wiggle.jdbc.Dialect;
 import com.wiggle.jdbc.JdbcStorage;
 import com.wiggle.server.ServerConfig;
-import com.wiggle.server.store.InMemoryStorage;
-import com.wiggle.server.store.ReplicatedStorage;
-import com.wiggle.server.store.ShardedStorage;
-import com.wiggle.server.store.Storage;
-import com.wiggle.server.store.StorageFactory;
+import com.wiggle.server.store.*;
 import com.wiggle.server.topology.Topology;
 
 import java.util.ArrayList;
