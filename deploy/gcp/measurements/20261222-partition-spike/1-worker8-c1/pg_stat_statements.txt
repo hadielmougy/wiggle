@@ -1,0 +1,29 @@
+  calls  | total_s | mean_ms |  rows   |                                                                              query                                                                               
+---------+---------+---------+---------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 1320484 |  4277.1 |   3.239 | 1320484 | SELECT t.*, i.id AS i_id,i.workflow AS i_workflow,i.version AS i_version,i.correlation_id AS i_correlation_id,i.status AS i_status,i.term_reason AS i_term_reaso
+ 4291573 |   877.6 |   0.204 | 4291573 | INSERT INTO wf_token (id,instance_id,workflow,version,node_id,kind,status,activity,queue,attempt,available_at,lease_owner,lease_expires,join_stack,last_error,cr
+ 1650605 |   410.4 |   0.249 | 1650605 | UPDATE wf_instance SET status=$1,term_reason=$2,error=$3,context=$4,updated_at=$5,revision=revision+$7 WHERE id=$6
+   35829 |   386.4 |  10.786 | 1320484 | UPDATE wf_token SET status=$8,lease_owner=$1,lease_expires=$2,updated_at=$3,started_at=$4,finished_at=$9 WHERE id IN (SELECT id FROM wf_token WHERE status=$10 A
+ 1320484 |   385.4 |   0.292 | 1320484 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  660242 |   234.4 |   0.355 |  660242 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  660242 |    75.3 |   0.114 |  660242 | UPDATE wf_token SET join_arrived=join_arrived+$2 WHERE id=$1 RETURNING join_arrived
+  660242 |    74.4 |   0.113 |  660242 | INSERT INTO wf_event (instance_id,workflow,version,correlation_id,type,node_id,payload_ver,payload,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "se
+  330121 |    64.9 |   0.197 |  330121 | INSERT INTO wf_instance (id,workflow,version,correlation_id,status,term_reason,error,context,created_at,updated_at,revision,parent_token_id) VALUES ($1,$2,$3,$4
+ 1322362 |    54.8 |   0.041 | 1322362 | SELECT * FROM wf_instance WHERE id=$1
+  330121 |    30.2 |   0.091 |       0 | SELECT $2 FROM wf_token WHERE instance_id=$1 AND status IN ($3,$4,$5,$6,$7) LIMIT $8
+  330121 |    20.3 |   0.062 |  660242 | SELECT * FROM wf_token WHERE instance_id=$1 AND node_id=$2 AND status=$3 ORDER BY id
+  330121 |    16.4 |   0.050 |  330121 | SELECT * FROM wf_token WHERE id=$1
+      23 |     2.8 | 119.610 |    8946 | SELECT * FROM wf_instance WHERE $4=$5 AND workflow=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3
+     344 |     1.2 |   3.462 |       0 | SELECT * FROM wf_token WHERE status='RUNNING' AND lease_expires>0 AND lease_expires<$1 ORDER BY lease_expires LIMIT $2
+      12 |     0.2 |  13.034 |      12 | SELECT default_version, installed_version FROM pg_catalog.pg_available_extensions WHERE name = $1
+    1878 |     0.1 |   0.076 |    4137 | SELECT * FROM wf_token WHERE instance_id=$1 ORDER BY id
+      12 |     0.0 |   0.759 |      12 | SELECT COALESCE(sum(psat.n_tup_upd), $1) AS total_update_count, COALESCE(sum(psat.n_tup_hot_upd), $2) AS hot_update_count, COALESCE(sum(psat.n_tup_newpage_upd),
+      69 |     0.0 |   0.100 |      69 | UPDATE wf_node SET name=$1,last_heartbeat=$2,workers=$3,topology_generation=$4 WHERE id=$5
+      12 |     0.0 |   0.567 |      12 | SELECT sum(psat.autovacuum_count) AS total_autovacuum_count, sum(psat.autoanalyze_count) AS total_autoanalyze_count, (SELECT psd.stats_reset FROM pg_stat_databa
+     343 |     0.0 |   0.017 |       0 | SELECT * FROM wf_auth_audit WHERE seq>$1 ORDER BY seq LIMIT $2
+      12 |     0.0 |   0.386 |      12 | SELECT COALESCE(SUM(pg_stat_get_live_tuples(c.oid)), $1) AS n_live_tup, COALESCE(SUM(pg_stat_get_dead_tuples(c.oid)), $2) AS n_dead_tup, current_timestamp FROM 
+      12 |     0.0 |   0.286 |      12 | SELECT COALESCE(SUM(pg_stat_get_live_tuples(c.oid)), $1) AS n_live_tup, COALESCE(SUM(pg_stat_get_dead_tuples(c.oid)), $2) AS n_dead_tup, current_timestamp FROM 
+     344 |     0.0 |   0.010 |       0 | SELECT * FROM wf_schedule WHERE next_fire_at<=$1 ORDER BY next_fire_at LIMIT $2
+     344 |     0.0 |   0.010 |       0 | SELECT * FROM wf_token WHERE status='AWAITING' AND kind='SIGNAL' AND available_at>0 AND available_at<=$1 ORDER BY available_at LIMIT $2
+(25 rows)
+
