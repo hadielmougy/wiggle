@@ -228,6 +228,29 @@ with the leader: they start new instances or delete finished ones, and neither n
 6. Sweeps per partition.
 7. The variant switch.
 
+### 8.4 Phase 1: the report path on one node
+
+Phase 1 builds only what a single-node ceiling run needs to tell C0 and C1 apart from today's lock:
+
+| Built | Not yet |
+|---|---|
+| The `p` segment in ids, inherited by tokens and sub-workflows (`ShardIds`). | Ownership rows, leases and the fence ([§3](#3-ownership-and-fencing)). |
+| Root instances minted into a random partition (`InstanceIds.partitioned`). | Forwarding to another node ([§5](#5-routing)): every node runs mailboxes for every partition. |
+| One mailbox per partition for `ReportSteps` (`ReportMailboxes`). | Routing `FailTask`, signals, cancels and sweeps; they keep the instance lock. |
+| C0 and C1 (`WIGGLE_PARTITION_VARIANT`); `c2` is refused. | C2, which is unsound without the fence. |
+| A log line every 10 s with batch counts, sizes and overflows. | `P` recorded on the home shard ([WGL-PART-014](#2-partitioned-ids)). |
+
+Both variants keep `FOR UPDATE`, so phase 1 is correct even with several nodes applying reports
+for one partition: they contend for the lock as they do today. Phase 1 departs from the chapter in
+three places, all on purpose:
+
+- A report whose mailbox is full is applied on the locked path, not refused with
+  `RESOURCE_EXHAUSTED` ([WGL-PART-036](#4-the-owner)).
+- Any exception in a C1 batch, an engine rejection included, rolls the batch back and replays it one
+  report per transaction ([WGL-PART-033](#4-the-owner) answers a rejection without a rollback).
+- With partitioning on, `ReportSteps` takes several runs of a non-`LOCAL_ASYNC` workflow in one call
+  through the mailbox, where the locked path refuses them.
+
 ## 9. Go / no-go
 
 **Go**, and this chapter moves towards default-on, when all of these hold on 16 vCPU Cloud SQL:

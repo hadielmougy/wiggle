@@ -3,6 +3,7 @@ package com.wiggle.server.engine;
 import com.wiggle.core.ShardIds;
 
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Mints instance ids. Every id carries the shard its instance lives on ({@link ShardIds}). */
@@ -19,6 +20,20 @@ public interface InstanceIds {
     /** Mints every root instance on {@code shard}. */
     static InstanceIds onShard(int shard) {
         return across(List.of(shard));
+    }
+
+    /** {@code base}'s root ids, each placed on one of {@code partitions} partitions of its shard, at random. */
+    static InstanceIds partitioned(InstanceIds base, int partitions) {
+        if (partitions < 1) throw new IllegalArgumentException("at least one partition: " + partitions);
+        return new InstanceIds() {
+            @Override public String next() {
+                return ShardIds.withPartition(base.next(), ThreadLocalRandom.current().nextInt(partitions));
+            }
+
+            @Override public String childOf(String parentTokenId) {
+                return base.childOf(parentTokenId);
+            }
+        };
     }
 
     /** Mints root instances on {@code shards} in turn, starting with the first. */
