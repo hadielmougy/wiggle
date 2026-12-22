@@ -7,13 +7,11 @@ import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.DoubleSupplier;
 
 /**
- * Memory-pressure admission control for the gRPC server. A {@link MemorySizeInterceptor} keeps this
- * guard's running sum of the serialized bytes held by every in-flight request+response cycle; the
- * guard turns the JVM's GC-accurate heap utilization into a per-poll admit/reject decision. When
+ * Memory-pressure admission control for the gRPC server: turns the JVM's GC-accurate heap utilization
+ * into a per-poll admit/reject decision. When
  * utilization crosses the configured threshold the server is under pressure and rejects a
  * {@code rejectRatio} fraction of new polls (each returned empty with a jittered hold-off), easing
  * load gently instead of shedding everything at once; it recovers on its own once utilization falls
@@ -27,7 +25,6 @@ public final class MemoryGuard {
     private final long retryMs;
     private final long jitterMs;
     private final DoubleSupplier utilization;
-    private final AtomicLong inFlightBytes = new AtomicLong();
 
     public MemoryGuard(ServerConfig.Memory config) {
         this(config, MemoryGuard::heapUtilization);
@@ -68,13 +65,6 @@ public final class MemoryGuard {
     }
 
     public boolean enabled() { return enabled; }
-
-    /** Add/subtract the bytes an in-flight request or response message is holding. */
-    public void add(long bytes) { if (bytes > 0) inFlightBytes.addAndGet(bytes); }
-    public void release(long bytes) { if (bytes > 0) inFlightBytes.addAndGet(-bytes); }
-
-    /** The summed serialized size of everything currently in flight. */
-    public long inFlightBytes() { return inFlightBytes.get(); }
 
     /** Whether the server is over its memory threshold (so admission control is active). */
     public boolean underPressure() { return enabled && utilization.getAsDouble() > threshold; }

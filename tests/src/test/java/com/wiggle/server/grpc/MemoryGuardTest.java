@@ -8,7 +8,7 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The memory-pressure admission decision + the in-flight byte accounting, driven with a fake heap reading. */
+/** The memory-pressure admission decision, driven with a fake heap reading. */
 class MemoryGuardTest {
 
     private static ServerConfig.Memory cfg(boolean enabled, double threshold, double rejectRatio) {
@@ -48,20 +48,6 @@ class MemoryGuardTest {
 
         MemoryGuard all = new MemoryGuard(cfg(true, 0.90, 1.0), () -> 0.95);
         for (int i = 0; i < 1000; i++) assertTrue(all.rejectPoll(), "ratio 1 rejects everything under pressure");
-    }
-
-    @Test @DisplayName("in-flight bytes are summed and released")
-    void inFlightAccounting() {
-        MemoryGuard g = new MemoryGuard(cfg(true, 0.90, 0.10), () -> 0.0);
-        assertEquals(0, g.inFlightBytes());
-        g.add(1000);
-        g.add(500);
-        assertEquals(1500, g.inFlightBytes(), "request + response bytes accumulate");
-        g.release(1000);
-        assertEquals(500, g.inFlightBytes(), "released on call end");
-        g.add(-5);       // negatives ignored
-        g.release(-5);
-        assertEquals(500, g.inFlightBytes());
     }
 
     @Test @DisplayName("the retry hold-off is the interval plus jitter within bounds")
