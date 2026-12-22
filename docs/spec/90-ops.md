@@ -258,8 +258,7 @@ worker that stops polling MUST stop counting as cover once its entry times out.
 incoming polls before doing any work whenever heap utilisation crosses the threshold, answering each
 rejection empty with a jittered hold-off, and MUST recover on its own once utilisation falls back.
 
-**WGL-OPS-075** (MUST) The guard MUST use the JVM's GC-accurate heap utilisation and MUST track the
-serialised bytes held by in-flight request/response cycles.
+**WGL-OPS-075** (MUST) The guard MUST decide on the JVM's GC-accurate heap utilisation alone.
 
 **WGL-OPS-076** (MUST) A shed poll MUST NOT be an error: the worker holds off and retries.
 

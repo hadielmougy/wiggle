@@ -60,7 +60,6 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
         this.pool = Executors.newVirtualThreadPerTaskExecutor();
         this.server = Grpc.newServerBuilderForPort(port, credentials(tls))
                 .executor(pool)
-                .intercept(new MemorySizeInterceptor(memory))   // sums in-flight request/response bytes
                 .intercept(authz)                                // runs first: who the caller is
                 .addService(this)
                 .build();
@@ -380,7 +379,7 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
                 long retryAfter = memory.retryAfterMillis();
                 LOG.log(System.Logger.Level.WARNING, () -> "memory pressure ("
                         + String.format("%.0f%%", MemoryGuard.heapUtilization() * 100)
-                        + " heap, in-flight req/resp " + memory.inFlightBytes() + " bytes): rejecting poll from "
+                        + " heap): rejecting poll from "
                         + req.getWorkerId() + ", retry after " + retryAfter + "ms");
                 return TaskList.newBuilder().setRetryAfterMillis(retryAfter).build();
             }
