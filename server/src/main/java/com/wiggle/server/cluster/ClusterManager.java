@@ -1,10 +1,10 @@
 package com.wiggle.server.cluster;
 
 import com.wiggle.core.Ids;
-import com.wiggle.election.ElectionRule;
-import com.wiggle.election.ElectionStore;
-import com.wiggle.election.LeaderElection;
-import com.wiggle.election.Member;
+import com.wiggle.server.cluster.election.ElectionRule;
+import com.wiggle.server.cluster.election.ElectionStore;
+import com.wiggle.server.cluster.election.LeaderElection;
+import com.wiggle.server.cluster.election.Member;
 import com.wiggle.server.store.Rows.ServerNode;
 import com.wiggle.server.store.Storage;
 
@@ -16,9 +16,8 @@ import java.util.function.LongSupplier;
 /**
  * Cell membership and leader election over the engine's node table.
  *
- * <p>The election itself is {@link LeaderElection} in {@code :election}, shared with the control
- * plane so both run the same rule: announce and heartbeat, longest-running alive process leads, a
- * process with a stale heartbeat stands down. What stays here is the part that is specific to a
+ * <p>The election itself is {@link LeaderElection}: announce and heartbeat, longest-running alive
+ * process leads, a process with a stale heartbeat stands down. What stays here is the part that is specific to a
  * cell -- the {@code wf_node} row, which also carries the worker count and the leader flag the
  * dashboard reads.
  */

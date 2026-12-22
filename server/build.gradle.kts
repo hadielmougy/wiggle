@@ -1,5 +1,4 @@
 dependencies {
-    api(project(":election"))
     api(project(":core"))
     api(project(":proto"))
     // No storage dependency: the server core is storage-agnostic and builds its store from an

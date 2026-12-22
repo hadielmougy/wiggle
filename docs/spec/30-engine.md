@@ -379,4 +379,4 @@ batch fullness, an idle system MUST NOT loop.
 be compare-and-set, so a brief two-leader overlap during failover duplicates work but cannot corrupt
 state.
 
-*Verified by:* `server/cluster/HousekeeperTest`, `election/LeaderElectionTest`.
+*Verified by:* `server/cluster/HousekeeperTest`, `server/cluster/election/LeaderElectionTest`.

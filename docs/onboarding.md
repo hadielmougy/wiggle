@@ -63,7 +63,6 @@ go through the migration runner ([§7.4](#74-schema-migrations)), never by editi
 | `server` | engine, cluster manager, housekeeper, gRPC API, `/healthz` probe, in-memory store, injected `StorageFactory` | `wiggle-server` |
 | `jdbc` | shared dialect-aware, HikariCP-pooled JDBC store | `wiggle-jdbc` |
 | `postgres` | PostgreSQL dialect, plus H2 for tests and local runs, and the `PostgresStorageFactory` that maps a URL scheme to one of them | `wiggle-postgres` |
-| `election` | leader election by announce-and-heartbeat, used for intra-cluster leadership | *(not published)* |
 | `dist` | runnable standalone server (what the Docker image runs); its `WiggleStorageFactory` is `PostgresStorageFactory` under the published name | *(not published)* |
 | `example` | order-fulfilment demo, standalone worker/submitter, benchmark | *(not published)* |
 | `tests` | conformance scenarios + JUnit wrapper | *(not published)* |
@@ -817,7 +816,7 @@ its own lambda instead.
 
 **Leader election inside a cluster.** Several nodes over one database elect a single leader — the
 reconcile and housekeeping loops run only there — using an announce-and-heartbeat scheme (the
-`election` module): every process announces itself and
+`server` module's `cluster.election` package): every process announces itself and
 heartbeats, the longest-running live process leads with ties broken by id, and a process whose own
 heartbeat has gone stale stands down before doing leader work. No consensus protocol, because there
 is nothing to agree on — the shared table is the only source of truth and the rule over it is a pure

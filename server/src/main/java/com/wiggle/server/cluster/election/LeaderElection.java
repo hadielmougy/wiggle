@@ -1,4 +1,4 @@
-package com.wiggle.election;
+package com.wiggle.server.cluster.election;
 
 import java.util.Collection;
 import java.util.Comparator;

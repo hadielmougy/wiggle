@@ -27,9 +27,9 @@ here first, and the requirement names the test that holds it.
 
 ## 1. Scope
 
-**In scope.** The durable workflow engine (the `server` module), the authoring and worker library
+**In scope.** The durable workflow engine and its leader election (the `server` module), the authoring and worker library
 (`client`), the wire contract (`proto`), storage
-(`jdbc`, `postgres`), leader election (`election`), the runnable distribution (`dist`), and the
+(`jdbc`, `postgres`), the runnable distribution (`dist`), and the
 portal the server serves (`console`).
 
 **Out of scope.** The Go and Python client libraries (separate repositories; they implement the same
