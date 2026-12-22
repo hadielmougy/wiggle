@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * signal the wait bounds itself by the fallback; and a signal wakes only as many parked polls as it
  * produced tokens for, of which only the front of each line runs the fallback.
  */
-class DispatchNotifierTest {
+class PollNotifierTest {
 
     private static final ClaimFilter ORDERS = ClaimFilter.byName(Set.of("orders"), null);
     private static final long LONG = 10_000;
@@ -42,12 +42,12 @@ class DispatchNotifierTest {
 
     /** {@code count} polls parked on {@code interest}, each taking {@code capacity}; each future
      *  answers what its await returned. Parked one at a time, so they line up in submission order. */
-    private static List<Future<Boolean>> park(ExecutorService pool, DispatchNotifier n,
+    private static List<Future<Boolean>> park(ExecutorService pool, PollNotifier n,
                                               ClaimFilter interest, int count, int capacity,
                                               long fallbackMillis) throws Exception {
         List<Future<Boolean>> parked = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            DispatchNotifier.Watch watch = n.watch(interest, capacity, every(fallbackMillis));
+            PollNotifier.Watch watch = n.watch(interest, capacity, every(fallbackMillis));
             parked.add(pool.submit(() -> watch.await(in(LONG))));
             Thread.sleep(10);
         }
@@ -56,8 +56,8 @@ class DispatchNotifierTest {
     }
 
     /** {@code count} tokens made ready on {@code queue} in one committed transaction. */
-    private static void signal(DispatchNotifier n, String queue, WorkflowVersion version, TaskFacts facts, int count) {
-        DispatchNotifier.Batch batch = n.batch();
+    private static void signal(PollNotifier n, String queue, WorkflowVersion version, TaskFacts facts, int count) {
+        PollNotifier.Batch batch = n.batch();
         for (int i = 0; i < count; i++) batch.ready(queue, version, facts);
         batch.signal();
     }
@@ -68,8 +68,8 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a signal that lands after the watch opens makes await return immediately (no lost wakeup)")
     void signalPastSnapshotReturnsImmediately() {
-        DispatchNotifier n = new DispatchNotifier();
-        DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(5_000));   // watch BEFORE the signal, as poll() does
+        PollNotifier n = new PollNotifier();
+        PollNotifier.Watch watch = n.watch(ORDERS, 1, every(5_000));   // watch BEFORE the signal, as poll() does
         signal(n, "orders", null, null, 1);   // work produced before the poll parks
 
         long start = System.currentTimeMillis();
@@ -79,8 +79,8 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a concurrent signal wakes a blocked waiter well before its timeout")
     void concurrentSignalWakesWaiter() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
-        DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
+        PollNotifier n = new PollNotifier();
+        PollNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
 
         AtomicBoolean returned = new AtomicBoolean(false);
         Thread waiter = new Thread(() -> {
@@ -97,8 +97,8 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a signal for an unrelated queue does not wake the waiter")
     void unrelatedSignalDoesNotWake() {
-        DispatchNotifier n = new DispatchNotifier();
-        DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(150));
+        PollNotifier n = new PollNotifier();
+        PollNotifier.Watch watch = n.watch(ORDERS, 1, every(150));
         signal(n, "payments", null, null, 1);
 
         long start = System.currentTimeMillis();
@@ -108,8 +108,8 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("with no signal at all, the front of the line returns after its fallback")
     void noSignalFallsBack() {
-        DispatchNotifier n = new DispatchNotifier();
-        DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(150));
+        PollNotifier n = new PollNotifier();
+        PollNotifier.Watch watch = n.watch(ORDERS, 1, every(150));
 
         long start = System.currentTimeMillis();
         assertFalse(watch.await(in(LONG)), "fell back, no signal");
@@ -118,11 +118,11 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("the deadline ends a wait that is not at the front of its line")
     void deadlineBoundsEveryWait() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             park(pool, n, ORDERS, 1, 1, LONG);   // holds the front, with a long fallback
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(50));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(50));
             long start = System.currentTimeMillis();
             assertFalse(watch.await(in(150)));
             long waited = System.currentTimeMillis() - start;
@@ -134,7 +134,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("one token wakes one of several parked polls, not all of them")
     void oneTokenWakesOnePoll() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 6, 1, LONG);
@@ -150,7 +150,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a burst wakes polls until their capacity covers it")
     void burstWakesByCapacity() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 6, 4, LONG);
@@ -166,7 +166,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("each line covering the queue gets its own wake")
     void eachFilterIsWoken() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ClaimFilter v1 = ClaimFilter.byName(Set.of("orders"), Set.of(new WorkflowVersion("w", 1)));
         ClaimFilter v2 = ClaimFilter.byName(Set.of("orders"), Set.of(new WorkflowVersion("w", 2)));
         ExecutorService pool = Executors.newCachedThreadPool();
@@ -187,7 +187,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("WGL-QC-080: polls with different criteria wait in different lines, so each is woken")
     void eachCriteriaIsWoken() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ClaimFilter vip = new ClaimFilter(List.of(
                 QueueCriteria.from("orders").where(cb -> cb.like(Task_.CORRELATION_ID, "vip-%"))), null);
         ClaimFilter rest = new ClaimFilter(List.of(
@@ -207,7 +207,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("#293: a version-scoped line is woken by its own versions and by unknown ones, not by others")
     void scopedLinesWakeForTheirVersions() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         WorkflowVersion v1 = new WorkflowVersion("w", 1);
         WorkflowVersion v2 = new WorkflowVersion("w", 2);
         ClaimFilter scoped = ClaimFilter.byName(Set.of("orders"), Set.of(v2));
@@ -230,9 +230,9 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("#293: another version's signal while not parked does not cut a scoped wait short")
     void scopedSnapshotIgnoresOtherVersions() {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ClaimFilter scoped = ClaimFilter.byName(Set.of("orders"), Set.of(new WorkflowVersion("w", 2)));
-        DispatchNotifier.Watch watch = n.watch(scoped, 1, every(150));
+        PollNotifier.Watch watch = n.watch(scoped, 1, every(150));
         signal(n, "orders", new WorkflowVersion("w", 1), null, 1);
         long start = System.currentTimeMillis();
         assertFalse(watch.await(in(LONG)), "it waited out its fallback");
@@ -244,7 +244,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("only the front of a line runs the fallback; the next takes over when it leaves")
     void onlyTheFrontFallsBack() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 5, 1, 150);   // front's fallback is under way
@@ -259,7 +259,7 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("passOn wakes the next parked poll of the same interest")
     void passOnWakesTheNext() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
@@ -274,10 +274,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a full claim no signal preceded wakes the next parked poll, once")
     void fullUnsignaledClaimHandsOn() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
 
             assertEquals("got", watch.claim(() -> "got", got -> true));
@@ -291,10 +291,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a full claim a signal preceded hands nothing on; the next unsignaled one does")
     void signaledClaimDoesNotHandOn() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
             signal(n, "orders", null, null, 1);
             assertTrue(watch.await(in(LONG)));
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
@@ -312,10 +312,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a poll cancelled after a signal hands the wake on, once")
     void cancelledAfterSignalHandsOn() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
             signal(n, "orders", null, null, 1);
             assertTrue(watch.await(in(LONG)));
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
@@ -332,10 +332,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a claim that throws propagates and hands nothing on, signaled or not")
     void failedClaimHandsNothingOn() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(LONG));
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
             IllegalStateException down = new IllegalStateException("store down");
 
@@ -355,10 +355,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("only a wake that went unused is forwarded: not a fallback's, nor a short claim's")
     void forwardsOnlyAnUnusedWake() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
-            DispatchNotifier.Watch watch = n.watch(ORDERS, 1, every(20));
+            PollNotifier.Watch watch = n.watch(ORDERS, 1, every(20));
             assertFalse(watch.await(in(LONG)), "fell back");
             List<Future<Boolean>> parked = park(pool, n, ORDERS, 3, 1, LONG);
             watch.forgo();
@@ -380,10 +380,10 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a claim after an await adjusts the schedule, signaled or not; the first claim does not")
     void claimsAfterAnAwaitPaceTheSchedule() {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         FallbackPollPolicy.Schedule fallback =
                 new FallbackPollPolicy(new PollerRegistry(60_000), 100, 100, true).schedule("w", ORDERS);
-        DispatchNotifier.Watch watch = n.watch(ORDERS, 1, fallback);
+        PollNotifier.Watch watch = n.watch(ORDERS, 1, fallback);
 
         watch.claim(() -> "none", got -> false);
         assertEquals(25, fallback.waitMillis(), "the first claim followed no await");
@@ -405,13 +405,13 @@ class DispatchNotifierTest {
         return new TaskFacts("w", 1, "orders", "pay", "n1", "TASK", 1, correlationId, 0);
     }
 
-    private static void signal(DispatchNotifier n, TaskFacts facts, int count) {
+    private static void signal(PollNotifier n, TaskFacts facts, int count) {
         signal(n, "orders", new WorkflowVersion("w", 1), facts, count);
     }
 
     @Test @DisplayName("a criteria line is woken by tasks its criteria admit and by unknown ones, not by others")
     void criteriaLinesWakeForMatchingTasks() throws Exception {
-        DispatchNotifier n = new DispatchNotifier();
+        PollNotifier n = new PollNotifier();
         ExecutorService pool = Executors.newCachedThreadPool();
         try {
             List<Future<Boolean>> parked = park(pool, n, VIP, 1, 1, LONG);
@@ -431,8 +431,8 @@ class DispatchNotifierTest {
 
     @Test @DisplayName("a task the criteria reject, while not parked, does not cut the wait short")
     void criteriaSnapshotIgnoresRejectedTasks() {
-        DispatchNotifier n = new DispatchNotifier();
-        DispatchNotifier.Watch watch = n.watch(VIP, 1, every(150));
+        PollNotifier n = new PollNotifier();
+        PollNotifier.Watch watch = n.watch(VIP, 1, every(150));
         signal(n, task("std-1"), 1);
         long start = System.currentTimeMillis();
         assertFalse(watch.await(in(LONG)), "it waited out its fallback");

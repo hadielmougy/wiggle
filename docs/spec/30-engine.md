@@ -258,7 +258,7 @@ pollers serve, for backlog coverage ([WGL-OPS-070](90-ops.md)). That registry is
 and MUST NOT be durable.
 
 *Verified by:* `tests/CompetingConsumersTest`, `server/engine/WakeOnProduceTest`,
-`server/engine/DispatchNotifierTest`, `postgres/PostgresClaimTest`, `tests/BacklogCoverageTest`.
+`server/engine/PollNotifierTest`, `postgres/PostgresClaimTest`, `tests/BacklogCoverageTest`.
 
 ## 8. Signals
 

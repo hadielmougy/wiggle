@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * The engine's transaction scope: a storage transaction plus the wake-on-produce signal that must
  * fire after it commits. A queue marked by {@link #wake} during the transaction is signalled to
- * the {@link DispatchNotifier} once -- and only once -- the work is durable, so a woken poller
+ * the {@link PollNotifier} once -- and only once -- the work is durable, so a woken poller
  * never claims against uncommitted state.
  *
  * <p>Every transaction is routed: to the shard an instance or token id carries, to one shard, to the
@@ -39,12 +39,12 @@ final class Transactions {
     }
 
     private final Storage storage;
-    private final DispatchNotifier notifier;
+    private final PollNotifier notifier;
 
     /** The tokens the in-flight transaction parked READY. */
-    private final ThreadLocal<DispatchNotifier.Batch> pending = new ThreadLocal<>();
+    private final ThreadLocal<PollNotifier.Batch> pending = new ThreadLocal<>();
 
-    Transactions(Storage storage, DispatchNotifier notifier) {
+    Transactions(Storage storage, PollNotifier notifier) {
         this.storage = storage;
         this.notifier = notifier;
     }
@@ -53,7 +53,7 @@ final class Transactions {
      *  {@code version} with {@code facts} (each null when not known); a null queue is a no-op. Handed
      *  to producers as a {@link QueueWake}. */
     void wake(String queue, WorkflowVersion version, TaskFacts facts) {
-        DispatchNotifier.Batch marked = pending.get();
+        PollNotifier.Batch marked = pending.get();
         if (marked != null) marked.ready(queue, version, facts);
     }
 
@@ -98,7 +98,7 @@ final class Transactions {
                     + "inTx. A nested call would run on a second connection and deadlock against the "
                     + "instance lock the outer transaction holds. Pass the open Tx down instead.");
         }
-        DispatchNotifier.Batch mine = notifier.batch();
+        PollNotifier.Batch mine = notifier.batch();
         pending.set(mine);
         T result;
         try {
