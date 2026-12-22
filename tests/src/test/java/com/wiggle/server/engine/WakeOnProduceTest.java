@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Wake-on-produce, pinned at the seam it actually crosses: a token parked READY inside a
- * transaction must signal its queue to the {@link DispatchNotifier} once that transaction commits.
+ * transaction must signal its queue to the {@link PollNotifier} once that transaction commits.
  *
  * <p>This is Layer 1 of dispatch (docs/in-memory-dispatch.md) and it is invisible to every other
  * test in the suite -- if the signal never fires, work is still delivered, just a fallback poll
@@ -36,12 +36,12 @@ class WakeOnProduceTest {
     void parkingReadySignalsTheQueue() {
         try (Storage storage = new InMemoryStorage()) {
             storage.migrate();
-            DispatchNotifier notifier = new DispatchNotifier();
+            PollNotifier notifier = new PollNotifier();
             Transactions transactions = new Transactions(storage, notifier);
             Tokens tokens = new Tokens(new DefinitionRegistry(storage), transactions::wake);
             Node node = Node.task("one", "one", "one", QUEUE, null);
 
-            DispatchNotifier.Watch watch = notifier.watch(QUEUE_FILTER, 1, FALLBACK.schedule("w", QUEUE_FILTER));
+            PollNotifier.Watch watch = notifier.watch(QUEUE_FILTER, 1, FALLBACK.schedule("w", QUEUE_FILTER));
             transactions.inTxVoid("wfi_1", tx -> {
                 long now = 1_000L;
                 Instance inst = Instances.create(tx, "wfi_1", "w", 1, Map.of(), null, null, now);
@@ -68,7 +68,7 @@ class WakeOnProduceTest {
     void nestedScopesAreRefused() {
         try (Storage storage = new InMemoryStorage()) {
             storage.migrate();
-            Transactions transactions = new Transactions(storage, new DispatchNotifier());
+            Transactions transactions = new Transactions(storage, new PollNotifier());
 
             IllegalStateException nested = assertThrows(IllegalStateException.class,
                     () -> transactions.inTxVoid("wfi_1", outer -> transactions.inTxVoid("wfi_1", inner -> { })));
@@ -81,13 +81,13 @@ class WakeOnProduceTest {
     void aFailedScopeUnwindsCleanly() {
         try (Storage storage = new InMemoryStorage()) {
             storage.migrate();
-            DispatchNotifier notifier = new DispatchNotifier();
+            PollNotifier notifier = new PollNotifier();
             Transactions transactions = new Transactions(storage, notifier);
 
             assertThrows(IllegalStateException.class,
                     () -> transactions.inTxVoid("wfi_1", outer -> transactions.inTxVoid("wfi_1", inner -> { })));
 
-            DispatchNotifier.Watch watch = notifier.watch(QUEUE_FILTER, 1, FALLBACK.schedule("w", QUEUE_FILTER));
+            PollNotifier.Watch watch = notifier.watch(QUEUE_FILTER, 1, FALLBACK.schedule("w", QUEUE_FILTER));
             transactions.inTxVoid("wfi_1", tx -> transactions.wake(QUEUE, null, null));
             assertTrue(watch.await(System.currentTimeMillis()),
                     "the failed scope must not have left this thread's state stuck");

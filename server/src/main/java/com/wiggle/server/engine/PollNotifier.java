@@ -33,7 +33,7 @@ import java.util.function.Supplier;
  * claim per fallback interval however many polls are in it. Each line also counts the signals
  * that cover it, so a signal that lands while a poll is claiming rather than parked is not lost.
  */
-final class DispatchNotifier {
+final class PollNotifier {
 
     /** What a poll can claim, as a line key: its filter's queues, each with its criteria, and its
      *  versions, in any order. Polls with equal interests are interchangeable to a signal. Polls with
@@ -153,7 +153,7 @@ final class DispatchNotifier {
 
         /** Wakes enough parked polls to claim the tokens collected. */
         void signal() {
-            DispatchNotifier.this.signal(produced);
+            PollNotifier.this.signal(produced);
         }
     }
 

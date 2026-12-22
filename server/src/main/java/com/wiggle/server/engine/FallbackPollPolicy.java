@@ -13,7 +13,7 @@ final class FallbackPollPolicy {
 
     /** How long the poll at the front of a line of parked polls waits between fallback DB claims
      *  when no local wake-on-produce arrives; the polls behind it wait for a wake (see
-     *  {@link DispatchNotifier}). Same-node production wakes a poller immediately; this bounds the
+     *  {@link PollNotifier}). Same-node production wakes a poller immediately; this bounds the
      *  latency for cross-node production (and any missed signal). Overridable via
      *  {@code WIGGLE_FALLBACK_POLL_MILLIS} or {@code wiggle.fallback.pollMillis}. */
     private final long fallbackPollMillis;

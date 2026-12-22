@@ -9,19 +9,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 /**
- * Handing work to workers: one long poll's pacing through the notifier's {@link DispatchNotifier.Watch}
+ * Handing work to workers: one long poll's pacing through the notifier's {@link PollNotifier.Watch}
  * -- when to claim, when to wait for a wake or a fallback, when to give up -- around one claim across
  * the instance shards via {@link Tokens#claim}. Nothing here decides a token's fate (see
  * docs/archive/in-memory-dispatch.md).
  */
-final class Dispatch {
+final class TaskPoll {
 
-    private static final System.Logger LOG = System.getLogger(Dispatch.class.getName());
+    private static final System.Logger LOG = System.getLogger(TaskPoll.class.getName());
 
     private final Transactions transactions;
     private final Tokens tokens;
     private final PollerRegistry pollers;
-    private final DispatchNotifier notifier;
+    private final PollNotifier notifier;
     private final FallbackPollPolicy fallbackPolicy;
     private final long defaultLeaseMillis;
     /** After a wake-on-produce signal, briefly let more tokens accumulate before claiming, so a burst
@@ -33,7 +33,7 @@ final class Dispatch {
     /** Where the next claim starts, so polls spread over the instance shards. */
     private final AtomicInteger nextShard = new AtomicInteger();
 
-    Dispatch(Transactions transactions, Tokens tokens, DispatchNotifier notifier,
+    TaskPoll(Transactions transactions, Tokens tokens, PollNotifier notifier,
              PollerRegistry pollers, long defaultLeaseMillis) {
         this.transactions = transactions;
         this.tokens = tokens;
@@ -60,7 +60,7 @@ final class Dispatch {
         Predicate<List<TaskActivation>> isFull = tasks -> !tasks.isEmpty() && tasks.size() >= max;
 
         FallbackPollPolicy.Schedule fallback = fallbackPolicy.schedule(workerId, filter);
-        try (DispatchNotifier.Watch watch = notifier.watch(filter, max, fallback)) {
+        try (PollNotifier.Watch watch = notifier.watch(filter, max, fallback)) {
             List<TaskActivation> tasks = watch.claim(() -> claimNow(workerId, filter, max, lease), isFull);
 
             while (tasks.isEmpty() && System.currentTimeMillis() < deadline) {

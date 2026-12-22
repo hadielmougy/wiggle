@@ -49,12 +49,12 @@ public final class WorkflowEngine {
     /** Who is polling this node and for what -- so the console can show unclaimable work. */
     private final PollerRegistry pollers = new PollerRegistry(60_000);
     /** Wake-on-produce for long-polling workers (Layer 1; see docs/in-memory-dispatch.md). */
-    private final DispatchNotifier notifier = new DispatchNotifier();
+    private final PollNotifier notifier = new PollNotifier();
     private final Transactions transactions;
     private final Instances instances;
     private final InstanceIds idMinter;
     private final Tokens tokens;
-    private final Dispatch dispatch;
+    private final TaskPoll taskPoll;
     private final Schedules schedules;
     private final long defaultLeaseMillis;
     private final NodeBehaviourFactory nodeBehaviourFactory;
@@ -73,7 +73,7 @@ public final class WorkflowEngine {
         this.tokens                 = new Tokens(definitions, transactions::wake);
         this.idMinter               = idMinter;
         this.instances              = new Instances(definitions, tokens, idMinter, this::drive);
-        this.dispatch               = new Dispatch(transactions, tokens, notifier, pollers, defaultLeaseMillis);
+        this.taskPoll               = new TaskPoll(transactions, tokens, notifier, pollers, defaultLeaseMillis);
         this.schedules              = new Schedules(transactions, instances, sweeper);
         this.nodeBehaviourFactory   = new NodeBehaviourFactory(instances, tokens);
         this.stepChain              = new StepChain(instances, nodeBehaviourFactory, definitions, loopMaxIterations, defaultLeaseMillis,
@@ -186,10 +186,10 @@ public final class WorkflowEngine {
         return poll(workerId, ClaimFilter.byName(queues, versions), max, leaseMillis, deadline, cancelled);
     }
 
-    /** Long-polls for work the filter admits; see {@link Dispatch#poll}. */
+    /** Long-polls for work the filter admits; see {@link TaskPoll#poll}. */
     public List<TaskActivation> poll(String workerId, ClaimFilter filter, int max, Long leaseMillis, long deadline,
                                      Cancellation cancelled) {
-        return dispatch.poll(workerId, filter, max, leaseMillis, deadline, cancelled);
+        return taskPoll.poll(workerId, filter, max, leaseMillis, deadline, cancelled);
     }
 
     /** Extends the lease of an in-flight task (worker heartbeat for long-running steps). */
