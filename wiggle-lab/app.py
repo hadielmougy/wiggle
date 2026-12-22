@@ -7,7 +7,6 @@ Run:  streamlit run app.py
 from __future__ import annotations
 
 import json
-
 import streamlit as st
 
 from wigglelab import config as C

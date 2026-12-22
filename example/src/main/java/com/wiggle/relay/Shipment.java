@@ -1,10 +1,6 @@
 package com.wiggle.relay;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.SplittableRandom;
+import java.util.*;
 
 /**
  * The relay context. Every field is a pure function of the shipment id and the number of stages

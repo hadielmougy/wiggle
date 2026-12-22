@@ -1,25 +1,18 @@
 package com.wiggle.server.engine;
 
+import com.wiggle.core.InstanceStatus;
 import com.wiggle.core.InstanceView;
 import com.wiggle.core.WorkflowVersion;
 import com.wiggle.core.criteria.Criteria;
 import com.wiggle.core.criteria.Predicate;
-import com.wiggle.server.store.Rows;
-import com.wiggle.server.store.Rows.Instance;
-import com.wiggle.core.InstanceStatus;
-import com.wiggle.server.store.Rows.Token;
 import com.wiggle.server.store.Freshness;
 import com.wiggle.server.store.ReadTx;
+import com.wiggle.server.store.Rows;
+import com.wiggle.server.store.Rows.Instance;
+import com.wiggle.server.store.Rows.Token;
 import com.wiggle.server.store.Storage;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 
 /** Read-only views over the store and the poller roster. Nothing here moves a token. */

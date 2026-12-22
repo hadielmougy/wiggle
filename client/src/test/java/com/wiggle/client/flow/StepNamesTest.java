@@ -1,15 +1,10 @@
 package com.wiggle.client.flow;
 
-import com.wiggle.client.flow.Fixtures.Fulfilment;
-import com.wiggle.client.flow.Fixtures.Label;
-import com.wiggle.client.flow.Fixtures.Order;
+import com.wiggle.client.flow.Fixtures.*;
 import com.wiggle.client.flow.Fixtures.Steps;
-import com.wiggle.client.flow.Fixtures.Payment;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The bridge between a typed method reference and the name-keyed graph: reading the referenced

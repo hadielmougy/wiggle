@@ -2,7 +2,6 @@ package com.wiggle.docs;
 
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.flow.Wiggle;
-import com.wiggle.client.worker.ForFlow;
 import com.wiggle.core.RetryPolicy;
 
 import java.time.Duration;

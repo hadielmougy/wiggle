@@ -1,24 +1,15 @@
 package com.wiggle.client.flow;
 
-import com.wiggle.core.ExecutionMode;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.RetryPolicy;
-import com.wiggle.core.WorkflowDefinition;
+import com.wiggle.core.*;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for {@link Pipeline}, the package-private graph builder behind the DSL. These

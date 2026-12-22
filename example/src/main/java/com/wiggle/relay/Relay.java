@@ -3,11 +3,7 @@ package com.wiggle.relay;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.core.RecordMapper;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.UnaryOperator;
 
 /**

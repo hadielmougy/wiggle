@@ -1,11 +1,11 @@
 package com.wiggle.docs;
 
-import com.wiggle.docs.FanOutSnippet.PricingSteps;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.client.worker.Step;
 import com.wiggle.docs.FanOutSnippet.LineItem;
 import com.wiggle.docs.FanOutSnippet.Order;
 import com.wiggle.docs.FanOutSnippet.Priced;
+import com.wiggle.docs.FanOutSnippet.PricingSteps;
 
 import java.math.BigDecimal;
 import java.util.List;

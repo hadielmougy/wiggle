@@ -4,13 +4,7 @@ import com.wiggle.core.*;
 import com.wiggle.core.criteria.DispatchAttribute;
 import com.wiggle.core.criteria.SearchAttribute;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The accumulating build model behind the {@link GraphBuilder} DSL: it owns the graph's nodes and

@@ -1,7 +1,6 @@
 package com.wiggle.tests;
 
 import com.wiggle.jdbc.Dialect;
-import com.wiggle.jdbc.JdbcStorage;
 import com.wiggle.postgres.H2Dialect;
 import com.wiggle.postgres.PostgresDialect;
 import org.junit.jupiter.api.DisplayName;
@@ -9,11 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.sql.SQLException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The dialect layer with no database attached: the SQL each dialect emits for DDL, row limiting,

@@ -1,8 +1,7 @@
 package com.wiggle.server.engine;
 
-import com.wiggle.server.store.Rows.Instance;
 import com.wiggle.core.InstanceStatus;
-
+import com.wiggle.server.store.Rows.Instance;
 
 import java.util.Collections;
 import java.util.EnumSet;

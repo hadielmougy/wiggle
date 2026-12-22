@@ -6,7 +6,6 @@ import com.wiggle.client.flow.Wiggle;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.client.worker.WorkerOptions;
-import com.wiggle.core.ExecutionMode;
 import com.wiggle.core.InstanceView;
 import com.wiggle.core.Json;
 import com.wiggle.server.ServerConfig;

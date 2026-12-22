@@ -10,7 +10,6 @@ import com.wiggle.server.store.StorageFactory;
 import com.wiggle.server.topology.Topology;
 
 import java.io.IOException;
-import java.util.List;
 
 /**
  * Wires one server node together. Multiple nodes pointed at the same JDBC URL form a

@@ -5,11 +5,7 @@ import com.wiggle.client.WiggleClient.RunOutcome;
 import com.wiggle.client.WiggleClient.RunSubmission;
 import com.wiggle.core.ReportResult;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;

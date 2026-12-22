@@ -2,10 +2,9 @@
 definitions and instance contexts, which travel as JSON-native google.protobuf.Struct/Value)."""
 from __future__ import annotations
 
-from typing import Any
-
 from google.protobuf import json_format, struct_pb2
 from google.protobuf.message import Message
+from typing import Any
 
 
 def to_struct(d: dict) -> struct_pb2.Struct:

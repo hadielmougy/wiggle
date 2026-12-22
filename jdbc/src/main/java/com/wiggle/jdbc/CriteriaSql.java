@@ -1,7 +1,6 @@
 package com.wiggle.jdbc;
 
 import com.wiggle.core.criteria.Field;
-import com.wiggle.core.criteria.Op;
 import com.wiggle.core.criteria.Predicate;
 import com.wiggle.core.criteria.Predicate.And;
 import com.wiggle.core.criteria.Predicate.Comparison;

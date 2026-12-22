@@ -1,39 +1,12 @@
 package com.wiggle.server.store;
 
-import com.wiggle.core.Doc;
-import com.wiggle.core.InstanceStatus;
-import com.wiggle.core.Json;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.criteria.Op;
-import com.wiggle.core.TokenStatus;
-import com.wiggle.core.WorkflowDefinition;
-import com.wiggle.core.WorkflowVersion;
-import com.wiggle.core.criteria.Criteria;
-import com.wiggle.core.criteria.CriteriaBuilder;
-import com.wiggle.core.criteria.Predicate;
-import com.wiggle.core.criteria.QueueCriteria;
-import com.wiggle.core.criteria.Task_;
+import com.wiggle.core.*;
+import com.wiggle.core.criteria.*;
 import com.wiggle.server.auth.Scope;
-import com.wiggle.server.store.Rows.CompLog;
-import com.wiggle.server.store.Rows.Instance;
-import com.wiggle.server.store.Rows.Schedule;
-import com.wiggle.server.store.Rows.ServerNode;
-import com.wiggle.server.store.Rows.Token;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
+import com.wiggle.server.store.Rows.*;
+import org.junit.jupiter.api.*;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,11 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * The contract every {@link Storage} backend has to satisfy, asserted once and inherited by one

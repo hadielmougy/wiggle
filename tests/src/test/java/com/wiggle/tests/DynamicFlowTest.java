@@ -2,20 +2,8 @@ package com.wiggle.tests;
 
 import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
-import com.wiggle.client.worker.CompensableActivity;
-import com.wiggle.client.worker.Compensation;
-import com.wiggle.client.worker.PermanentActivityException;
-import com.wiggle.client.worker.ForFlow;
-import com.wiggle.client.worker.Step;
-import com.wiggle.client.worker.Worker;
-import com.wiggle.core.ExecutionMode;
-import com.wiggle.core.Ids;
-import com.wiggle.core.InstanceView;
-import com.wiggle.core.Json;
-import com.wiggle.core.Node;
-import com.wiggle.core.NodeKind;
-import com.wiggle.core.RetryPolicy;
-import com.wiggle.core.ScratchKeys;
+import com.wiggle.client.worker.*;
+import com.wiggle.core.*;
 import com.wiggle.dist.WiggleStorageFactory;
 import com.wiggle.server.ServerConfig;
 import com.wiggle.server.WiggleServer;
@@ -30,10 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Branches a step creates at run time with {@code Step.create(input).thenApply(...)}: each runs on

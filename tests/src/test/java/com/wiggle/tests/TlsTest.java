@@ -1,7 +1,7 @@
 package com.wiggle.tests;
 
-import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.WiggleClient;
+import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.core.Tls;
 import com.wiggle.server.ServerConfig;
@@ -29,7 +29,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end TLS: real keystores are generated with {@code keytool}, then the gRPC API and HTTP

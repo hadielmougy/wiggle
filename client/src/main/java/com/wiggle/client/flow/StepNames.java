@@ -6,7 +6,6 @@ import java.io.Serializable;
 import java.lang.invoke.SerializedLambda;
 import java.lang.reflect.InaccessibleObjectException;
 import java.lang.reflect.Method;
-import java.util.List;
 
 /**
  * Reads the node name off a method reference. This is the whole bridge between the typed

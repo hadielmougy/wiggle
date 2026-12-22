@@ -3,18 +3,13 @@ package com.wiggle.server.engine;
 import com.wiggle.core.ExecutionMode;
 import com.wiggle.core.Json;
 import com.wiggle.core.Node;
-import com.wiggle.core.criteria.DispatchAttribute;
 import com.wiggle.core.WorkflowDefinition;
+import com.wiggle.core.criteria.DispatchAttribute;
 import com.wiggle.server.store.GraphStore;
 import com.wiggle.server.store.Storage;
 import com.wiggle.server.store.Tx;
 
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 

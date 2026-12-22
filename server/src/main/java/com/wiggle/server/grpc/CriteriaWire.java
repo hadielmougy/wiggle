@@ -1,10 +1,6 @@
 package com.wiggle.server.grpc;
 
-import com.wiggle.core.criteria.Criteria;
-import com.wiggle.core.criteria.Field;
-import com.wiggle.core.criteria.Op;
-import com.wiggle.core.criteria.Predicate;
-import com.wiggle.core.criteria.QueueCriteria;
+import com.wiggle.core.criteria.*;
 import com.wiggle.proto.CriteriaComparison;
 import com.wiggle.proto.CriteriaLiteral;
 import com.wiggle.proto.CriteriaPredicate;

@@ -1,8 +1,8 @@
 package com.wiggle.docs;
 
-import com.wiggle.docs.ApprovalSnippet.ExpenseSteps;
 import com.wiggle.client.worker.ForFlow;
 import com.wiggle.docs.ApprovalSnippet.Expense;
+import com.wiggle.docs.ApprovalSnippet.ExpenseSteps;
 
 /** The handler half of <a href="https://wiggle.sh/patterns/approval/">wiggle.sh/patterns/approval</a>. */
 // docs:begin handlers

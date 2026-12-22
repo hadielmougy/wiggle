@@ -1,6 +1,5 @@
 package com.wiggle.client.flow;
 
-import com.wiggle.tests.Reports;
 import com.wiggle.core.Json;
 import com.wiggle.core.ScratchKeys;
 import com.wiggle.core.TaskActivation;
@@ -8,14 +7,11 @@ import com.wiggle.server.engine.DefinitionRegistry;
 import com.wiggle.server.engine.WorkflowEngine;
 import com.wiggle.server.store.InMemoryStorage;
 import com.wiggle.server.store.Storage;
+import com.wiggle.tests.Reports;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

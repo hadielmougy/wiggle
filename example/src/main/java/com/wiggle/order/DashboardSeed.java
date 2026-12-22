@@ -1,8 +1,8 @@
 package com.wiggle.order;
 
+import com.wiggle.client.WiggleClient;
 import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.flow.Wiggle;
-import com.wiggle.client.WiggleClient;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.console.Portal;
 import com.wiggle.server.ServerConfig;

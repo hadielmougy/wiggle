@@ -1,7 +1,7 @@
 package com.wiggle.server.engine;
 
-import com.wiggle.server.store.Rows.Token;
 import com.wiggle.core.TokenStatus;
+import com.wiggle.server.store.Rows.Token;
 
 import java.util.Collections;
 import java.util.EnumSet;

@@ -1,8 +1,10 @@
 package com.wiggle.order;
 
 
-import com.wiggle.client.flow.FlowSpec;
 import com.wiggle.client.WiggleClient;
+import com.wiggle.client.flow.FlowFn;
+import com.wiggle.client.flow.FlowSpec;
+import com.wiggle.client.flow.WiggleFlow;
 import com.wiggle.client.worker.Worker;
 import com.wiggle.client.worker.WorkerOptions;
 import com.wiggle.core.ExecutionMode;
@@ -14,8 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import com.wiggle.client.flow.FlowFn;
-import com.wiggle.client.flow.WiggleFlow;
 
 /**
  * A throughput micro-benchmark for the execution modes on the case that actually exercises

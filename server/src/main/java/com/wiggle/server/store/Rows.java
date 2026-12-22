@@ -1,10 +1,10 @@
 package com.wiggle.server.store;
 
 import com.wiggle.core.Doc;
-import com.wiggle.core.criteria.Op;
 import com.wiggle.core.InstanceStatus;
 import com.wiggle.core.NodeKind;
 import com.wiggle.core.TokenStatus;
+import com.wiggle.core.criteria.Op;
 import com.wiggle.server.auth.Scope;
 
 import java.util.List;
