@@ -2756,7 +2756,7 @@ public final class JdbcStorage implements Storage {
         @Override public void completeCommands(List<Rows.CommandResult> results, long now) {
             if (results.isEmpty()) return;
             PreparedBatch b = h.prepareBatch("UPDATE wf_command SET status=1,result=:result,done_at=:now "
-                    + "WHERE id=:id AND status=0");
+                    + "WHERE id=:id");
             for (Rows.CommandResult r : results) b.bind("id", r.id()).bind("result", r.result()).bind("now", now).add();
             requireOneRowEach(b.execute(), "complete wf_command");
         }
@@ -2764,10 +2764,10 @@ public final class JdbcStorage implements Storage {
         @Override public Map<String, byte[]> doneCommands(List<String> ids) {
             if (ids.isEmpty()) return Map.of();
             Map<String, byte[]> out = new HashMap<>();
-            h.createQuery("SELECT id,result FROM wf_command WHERE id IN (<ids>) AND status=1")
+            h.createQuery("SELECT id,status,result FROM wf_command WHERE id IN (<ids>)")
                     .bindList("ids", ids)
-                    .map((rs, ctx) -> Map.entry(rs.getString("id"), rs.getBytes("result")))
-                    .forEach(e -> out.put(e.getKey(), e.getValue()));
+                    .map((rs, ctx) -> rs.getInt("status") == 1 ? Map.entry(rs.getString("id"), rs.getBytes("result")) : null)
+                    .forEach(e -> { if (e != null) out.put(e.getKey(), e.getValue()); });
             return out;
         }
 
