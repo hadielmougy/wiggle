@@ -2,6 +2,7 @@ package com.wiggle.server.engine;
 
 import com.wiggle.core.Json;
 import com.wiggle.core.ShardIds;
+import com.wiggle.server.auth.Scope;
 import com.wiggle.server.engine.WorkflowEngine.RunResult;
 import com.wiggle.server.store.BufferedTx;
 import com.wiggle.server.store.Rows;
@@ -16,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -76,8 +78,6 @@ final class CommandBacklog {
     /** Counters since the backlog started. */
     record Stats(long batches, long commands, int largest, long inserts, long insertedRows, long swept) { }
 
-    private record Waiter(CompletableFuture<byte[]> answer, Predicate<String> queues) { }
-
     private final Transactions transactions;
     private final List<Integer> shards;
     private final int partitions;
@@ -85,7 +85,7 @@ final class CommandBacklog {
     private final Applier applier;
     private final String node = "node-" + UUID.randomUUID();
 
-    private final Map<String, Waiter> waiting = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<byte[]>> waiting = new ConcurrentHashMap<>();
     private final Map<Integer, Intake> intakes = new ConcurrentHashMap<>();
     private final Map<Long, Owner> owners = new ConcurrentHashMap<>();
 
@@ -119,16 +119,18 @@ final class CommandBacklog {
 
     /**
      * Records {@code payload} as a pending command of {@code kind} for {@code id}, a partitioned
-     * instance or task; the answer completes with the command's result once it is applied.
+     * instance or task; the answer completes with the command's result once it is applied, by this
+     * process or a later one, under {@code queues}: null, or a {@link Scope}, which the row records.
      */
     CompletableFuture<byte[]> submit(String id, int kind, byte[] payload, Predicate<String> queues) {
+        byte[] filter = encodeQueues(queues);
         int shard = transactions.shardOf(id);
         int partition = ShardIds.partitionOf(id).orElseThrow(() -> new IllegalArgumentException("unpartitioned id " + id));
         String requestId = UUID.randomUUID().toString();
         CompletableFuture<byte[]> answer = new CompletableFuture<>();
-        waiting.put(requestId, new Waiter(answer, queues));
+        waiting.put(requestId, answer);
         intakes.computeIfAbsent(shard, Intake::new)
-                .offer(new Rows.Command(requestId, partition, id, kind, node, payload));
+                .offer(new Rows.Command(requestId, partition, id, kind, node, payload, filter));
         return answer;
     }
 
@@ -227,14 +229,34 @@ final class CommandBacklog {
         if (mine.isEmpty()) return;
         Map<String, byte[]> done = transactions.readShard(shard, tx -> tx.doneCommands(mine));
         done.forEach((id, result) -> {
-            Waiter w = waiting.remove(id);
-            if (w != null) w.answer().complete(result);
+            CompletableFuture<byte[]> w = waiting.remove(id);
+            if (w != null) w.complete(result);
         });
     }
 
-    private Predicate<String> queuesOf(String id) {
-        Waiter w = waiting.get(id);
-        return w == null ? null : w.queues();
+    /** A row's queue filter as {@link #submit} stored it: null for every queue, else a {@link Scope}. */
+    static byte[] encodeQueues(Predicate<String> queues) {
+        if (queues == null) return null;
+        if (!(queues instanceof Scope scope)) {
+            throw new IllegalArgumentException("a backlog command's queue filter must be a Scope: " + queues);
+        }
+        if (scope.all()) return null;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("n", new TreeSet<>(scope.names()).stream().toList());
+        m.put("p", new TreeSet<>(scope.prefixes()).stream().toList());
+        return Json.write(m).getBytes(StandardCharsets.UTF_8);
+    }
+
+    static Predicate<String> decodeQueues(byte[] bytes) {
+        if (bytes == null) return null;
+        Map<String, Object> m = decodeMap(bytes);
+        return new Scope(false, strings(m.get("n")), strings(m.get("p")));
+    }
+
+    private static Set<String> strings(Object o) {
+        Set<String> out = new LinkedHashSet<>();
+        if (o instanceof List<?> l) for (Object e : l) out.add(String.valueOf(e));
+        return out;
     }
 
     /** The result a command that threw {@code e} is marked done with. */
@@ -314,8 +336,8 @@ final class CommandBacklog {
                 } catch (RuntimeException e) {
                     LOG.log(System.Logger.Level.WARNING, () -> "command insert of " + group.size() + " failed: " + e);
                     for (Rows.Command g : group) {
-                        Waiter w = waiting.remove(g.id());
-                        if (w != null) w.answer().completeExceptionally(e);
+                        CompletableFuture<byte[]> w = waiting.remove(g.id());
+                        if (w != null) w.completeExceptionally(e);
                     }
                     continue;
                 }
@@ -391,7 +413,7 @@ final class CommandBacklog {
                     BufferedTx tx = BufferedTx.of(raw);
                     List<Rows.CommandResult> results = new ArrayList<>(read.size());
                     for (Rows.PendingCommand row : read) {
-                        results.add(new Rows.CommandResult(row.id(), applier.apply(tx, row, queuesOf(row.id()))));
+                        results.add(new Rows.CommandResult(row.id(), applier.apply(tx, row, decodeQueues(row.queues()))));
                     }
                     tx.flush();
                     tx.completeCommands(results, System.currentTimeMillis());
@@ -431,7 +453,7 @@ final class CommandBacklog {
                 try {
                     transactions.inShard(shard, raw -> {
                         BufferedTx tx = BufferedTx.of(raw);
-                        byte[] r = applier.apply(tx, row, queuesOf(row.id()));
+                        byte[] r = applier.apply(tx, row, decodeQueues(row.queues()));
                         tx.flush();
                         tx.completeCommands(List.of(new Rows.CommandResult(row.id(), r)), System.currentTimeMillis());
                         return null;

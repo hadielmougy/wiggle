@@ -223,13 +223,16 @@ public final class Rows {
     public record Event(long seq, String instanceId, String workflow, int version, String correlationId,
                         String type, String nodeId, int payloadVer, String payload, long createdAt) { }
 
-    /** A command written into the backlog (spec chapter 87 §4): pending until its partition's owner applies it. */
+    /**
+     * A command written into the backlog (spec chapter 87 §4): pending until its partition's owner
+     * applies it. {@code queues} is the caller's encoded queue filter; null serves every queue.
+     */
     public record Command(String id, int partition, String instanceId, int kind, String receiverNode,
-                          byte[] payload) { }
+                          byte[] payload, byte[] queues) { }
 
     /** A pending backlog row as its owner reads it, in {@code seq} order. */
     public record PendingCommand(String id, long seq, String instanceId, int kind, String receiverNode,
-                                 byte[] payload) { }
+                                 byte[] payload, byte[] queues) { }
 
     /** A backlog row's outcome, written in the transaction that applied it. */
     public record CommandResult(String id, byte[] result) { }

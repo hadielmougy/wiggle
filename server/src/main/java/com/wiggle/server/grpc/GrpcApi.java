@@ -302,9 +302,10 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
     }
 
     /** The queues the current caller may serve tasks of, or null for every one. */
+    /** The queues the caller may serve: null for every queue, else its {@link Scope}, which a backlog row can record. */
     private java.util.function.Predicate<String> servedQueues() {
         Scope queues = authz.scope(Permissions.TASK_POLL);
-        return queues.all() ? null : queues::matches;
+        return queues.all() ? null : queues;
     }
 
     /** The workflow of instance {@code id}, which scopes what may be done to it; 404 when there is none. */

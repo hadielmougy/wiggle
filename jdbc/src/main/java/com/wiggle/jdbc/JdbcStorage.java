@@ -751,7 +751,11 @@ public final class JdbcStorage implements Storage {
             CREATE INDEX IF NOT EXISTS ix_token_waiting_part ON wf_token (part, available_at) WHERE status='WAITING';
             CREATE INDEX IF NOT EXISTS ix_token_awaiting_part ON wf_token (part, available_at) WHERE status='AWAITING';
             CREATE INDEX IF NOT EXISTS ix_token_running_part ON wf_token (part, lease_expires) WHERE status='RUNNING';
-            """, Dialect::supportsPartialIndexes));
+            """, Dialect::supportsPartialIndexes),
+            // The caller's queue filter, so a row applied by a later process is held to it; null serves every queue.
+            new Migration(46, "command-queue-filter", """
+            ALTER TABLE wf_command ADD COLUMN IF NOT EXISTS queues BYTEA;
+            """));
 
     /** How {@link #migrate()} treats pending schema changes. */
     public enum MigrationMode {
@@ -2750,24 +2754,25 @@ public final class JdbcStorage implements Storage {
         @Override public void insertCommands(List<Rows.Command> commands) {
             if (commands.isEmpty()) return;
             PreparedBatch b = h.prepareBatch("INSERT INTO wf_command (id,part,instance_id,kind,receiver_node,"
-                    + "payload,status) VALUES (:id,:part,:instanceId,:kind,:receiver,:payload,0)");
+                    + "payload,queues,status) VALUES (:id,:part,:instanceId,:kind,:receiver,:payload,:queues,0)");
             for (Rows.Command c : commands) {
                 b.bind("id", c.id()).bind("part", c.partition()).bind("instanceId", c.instanceId())
                         .bind("kind", c.kind()).bind("receiver", c.receiverNode()).bind("payload", c.payload())
+                        .bindByType("queues", c.queues(), byte[].class)
                         .add();
             }
             requireOneRowEach(b.execute(), "insert wf_command");
         }
 
         @Override public List<Rows.PendingCommand> pendingCommands(int partition, long afterSeq, int max) {
-            return h.createQuery("SELECT id,seq,instance_id,kind,receiver_node,payload FROM wf_command "
+            return h.createQuery("SELECT id,seq,instance_id,kind,receiver_node,payload,queues FROM wf_command "
                             + "WHERE part=:part AND status=0 AND seq>:after ORDER BY seq LIMIT :max")
                     .bind("part", partition)
                     .bind("after", afterSeq)
                     .bind("max", max)
                     .map((rs, ctx) -> new Rows.PendingCommand(rs.getString("id"), rs.getLong("seq"),
                             rs.getString("instance_id"), rs.getInt("kind"), rs.getString("receiver_node"),
-                            rs.getBytes("payload")))
+                            rs.getBytes("payload"), rs.getBytes("queues")))
                     .list();
         }
 

@@ -3,13 +3,14 @@ package com.wiggle.server.auth;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The names a caller may act on: every name, or some exact names plus some prefixes. A prefix is
  * kept with its trailing dot ({@code acme.}), so it matches {@code acme.orders} but neither
  * {@code acme} nor {@code acmex.orders}.
  */
-public record Scope(boolean all, Set<String> names, Set<String> prefixes) {
+public record Scope(boolean all, Set<String> names, Set<String> prefixes) implements Predicate<String> {
 
     public static final Scope ALL = new Scope(true, Set.of(), Set.of());
     public static final Scope NONE = new Scope(false, Set.of(), Set.of());
@@ -46,6 +47,11 @@ public record Scope(boolean all, Set<String> names, Set<String> prefixes) {
         if (names.contains(name)) return true;
         for (String p : prefixes) if (name.startsWith(p)) return true;
         return false;
+    }
+
+    /** {@link #matches}. */
+    @Override public boolean test(String name) {
+        return matches(name);
     }
 
     /** Whether no name matches. */
