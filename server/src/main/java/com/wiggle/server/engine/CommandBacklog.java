@@ -1,11 +1,12 @@
 package com.wiggle.server.engine;
 
 import com.wiggle.core.Json;
-import com.wiggle.server.engine.WorkflowEngine.Run;
+import com.wiggle.core.ShardIds;
 import com.wiggle.server.engine.WorkflowEngine.RunResult;
 import com.wiggle.server.store.BufferedTx;
 import com.wiggle.server.store.Rows;
 import com.wiggle.server.store.StorageException;
+import com.wiggle.server.store.Rows.Token;
 import com.wiggle.server.store.Tx;
 
 import java.nio.charset.StandardCharsets;
@@ -22,32 +23,43 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 /**
  * The command backlog of spec chapter 87 §4 on one node that owns every partition (variant B1): a
- * report is inserted into {@code wf_command}, the partition's apply loop reads its pending rows in
+ * command is inserted into {@code wf_command}, the partition's apply loop reads its pending rows in
  * {@code seq} order and applies them in one transaction that also marks them done, and the waiting
  * caller is answered from the done rows. Inserts arriving while one is in flight for the same shard
  * go out together, one at a time per shard, so a shard's rows commit in {@code seq} order and each loop
  * reads past the highest {@code seq} it has seen; it reads from the lowest pending row on start, once a
  * minute and after an unknown commit outcome. Wake-ups between the two halves are in memory, with a
- * periodic sweep that also picks up rows left by an earlier run.
+ * periodic sweep that also picks up rows left by an earlier run. The same sweep reads the due timers,
+ * retries, signal deadlines and expired leases of every partition and hands each partition's to its
+ * loop, which applies them between its batches (spec chapter 87 §7).
  */
 final class CommandBacklog {
 
     private static final System.Logger LOG = System.getLogger(CommandBacklog.class.getName());
 
     static final int KIND_REPORT = 1;
+    static final int KIND_FAIL = 2;
+    static final int KIND_SIGNAL = 3;
+    static final int KIND_CANCEL = 4;
 
     /** How often each partition's loop reads its pending rows from the start, past its watermark. */
     private static final long RESCAN_MILLIS = 60_000;
 
-    /** Applies one run inside {@code tx}; a throw rolls the batch back. */
-    @FunctionalInterface
+    /** The engine's side: what a command and a due token do. */
     interface Applier {
-        RunResult apply(Tx tx, Run run, Predicate<String> queues);
+        /** Applies one command inside {@code tx} and returns its result; a throw rolls the batch back. */
+        byte[] apply(Tx tx, Rows.PendingCommand row, Predicate<String> queues);
+
+        /** The due tokens of {@code partitions}, at most {@code max} of each kind, read in {@code tx}. */
+        List<Token> due(Tx tx, List<Integer> partitions, int max);
+
+        /** Acts on one due token inside {@code tx}; one that is no longer due is left alone. */
+        void sweep(Tx tx, Token due);
     }
 
     /** Backlog settings, from the environment. */
@@ -62,15 +74,14 @@ final class CommandBacklog {
     }
 
     /** Counters since the backlog started. */
-    record Stats(long batches, long commands, int largest, long inserts, long insertedRows) { }
+    record Stats(long batches, long commands, int largest, long inserts, long insertedRows, long swept) { }
 
-    private record Waiter(CompletableFuture<RunResult> answer, Predicate<String> queues) { }
+    private record Waiter(CompletableFuture<byte[]> answer, Predicate<String> queues) { }
 
     private final Transactions transactions;
     private final List<Integer> shards;
     private final int partitions;
     private final Settings settings;
-    private final Function<byte[], Run> decoder;
     private final Applier applier;
     private final String node = "node-" + UUID.randomUUID();
 
@@ -83,14 +94,14 @@ final class CommandBacklog {
     private final AtomicInteger largest = new AtomicInteger();
     private final AtomicLong inserts = new AtomicLong();
     private final AtomicLong insertedRows = new AtomicLong();
+    private final AtomicLong swept = new AtomicLong();
 
     CommandBacklog(Transactions transactions, List<Integer> shards, int partitions, Settings settings,
-                   Function<byte[], Run> decoder, Applier applier) {
+                   Applier applier) {
         this.transactions = transactions;
         this.shards = List.copyOf(shards);
         this.partitions = partitions;
         this.settings = settings;
-        this.decoder = decoder;
         this.applier = applier;
     }
 
@@ -102,17 +113,22 @@ final class CommandBacklog {
     }
 
     Stats stats() {
-        return new Stats(batches.get(), commands.get(), largest.get(), inserts.get(), insertedRows.get());
+        return new Stats(batches.get(), commands.get(), largest.get(), inserts.get(), insertedRows.get(),
+                swept.get());
     }
 
-    /** Records {@code payload} as a pending command of {@code partition}; the answer completes once it is applied. */
-    CompletableFuture<RunResult> submit(int shard, int partition, String instanceId, byte[] payload,
-                                        Predicate<String> queues) {
-        String id = UUID.randomUUID().toString();
-        CompletableFuture<RunResult> answer = new CompletableFuture<>();
-        waiting.put(id, new Waiter(answer, queues));
+    /**
+     * Records {@code payload} as a pending command of {@code kind} for {@code id}, a partitioned
+     * instance or task; the answer completes with the command's result once it is applied.
+     */
+    CompletableFuture<byte[]> submit(String id, int kind, byte[] payload, Predicate<String> queues) {
+        int shard = transactions.shardOf(id);
+        int partition = ShardIds.partitionOf(id).orElseThrow(() -> new IllegalArgumentException("unpartitioned id " + id));
+        String requestId = UUID.randomUUID().toString();
+        CompletableFuture<byte[]> answer = new CompletableFuture<>();
+        waiting.put(requestId, new Waiter(answer, queues));
         intakes.computeIfAbsent(shard, Intake::new)
-                .offer(new Rows.Command(id, partition, instanceId, KIND_REPORT, node, payload));
+                .offer(new Rows.Command(requestId, partition, id, kind, node, payload));
         return answer;
     }
 
@@ -134,6 +150,7 @@ final class CommandBacklog {
                         else owner(shard, p).kick();
                     }
                 }
+                for (int shard : shards) handOutDue(shard);
                 if (now - lastRetention >= 1_000) {
                     lastRetention = now;
                     for (int shard : shards) {
@@ -155,6 +172,23 @@ final class CommandBacklog {
         }
     }
 
+    private List<Integer> allPartitions() {
+        List<Integer> all = new ArrayList<>(partitions);
+        for (int p = 0; p < partitions; p++) all.add(p);
+        return all;
+    }
+
+    /** Reads the shard's due tokens and hands each partition's to its loop. */
+    private void handOutDue(int shard) {
+        List<Token> due = transactions.readShard(shard, tx -> applier.due(tx, allPartitions(), settings.batchMax()));
+        Map<Integer, List<Token>> byPartition = new LinkedHashMap<>();
+        for (Token t : due) {
+            ShardIds.partitionOf(t.instanceId)
+                    .ifPresent(p -> byPartition.computeIfAbsent(p, k -> new ArrayList<>()).add(t));
+        }
+        byPartition.forEach((p, tokens) -> owner(shard, p).due(tokens));
+    }
+
     private void logLoop() {
         Stats last = stats();
         while (true) {
@@ -168,12 +202,13 @@ final class CommandBacklog {
             long c = now.commands() - last.commands();
             long i = now.inserts() - last.inserts();
             long r = now.insertedRows() - last.insertedRows();
-            if (b > 0 || i > 0) {
+            long sw = now.swept() - last.swept();
+            if (b > 0 || i > 0 || sw > 0) {
                 LOG.log(System.Logger.Level.INFO, () -> String.format(
                         "command backlog, last 10 s: %d batches, %d commands (mean %.2f, largest %d), "
-                                + "%d inserts (mean %.2f rows), waiting %d",
+                                + "%d inserts (mean %.2f rows), %d swept, waiting %d",
                         b, c, b == 0 ? 0.0 : (double) c / b, now.largest(), i, i == 0 ? 0.0 : (double) r / i,
-                        waiting.size()));
+                        sw, waiting.size()));
             }
             last = now;
         }
@@ -193,13 +228,36 @@ final class CommandBacklog {
         Map<String, byte[]> done = transactions.readShard(shard, tx -> tx.doneCommands(mine));
         done.forEach((id, result) -> {
             Waiter w = waiting.remove(id);
-            if (w != null) w.answer().complete(decodeResult(result));
+            if (w != null) w.answer().complete(result);
         });
     }
 
     private Predicate<String> queuesOf(String id) {
         Waiter w = waiting.get(id);
         return w == null ? null : w.queues();
+    }
+
+    /** The result a command that threw {@code e} is marked done with. */
+    static byte[] encodeError(RuntimeException e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("e", e instanceof EngineException ee ? ee.statusCode() : 500);
+        m.put("m", e instanceof EngineException ? e.getMessage() : e.toString());
+        return Json.write(m).getBytes(StandardCharsets.UTF_8);
+    }
+
+    static byte[] encodeResult(Map<String, Object> m) {
+        return Json.write(m).getBytes(StandardCharsets.UTF_8);
+    }
+
+    static Map<String, Object> decodeMap(byte[] bytes) {
+        return Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    /** {@code result}, or the engine error it records. */
+    static Map<String, Object> requireOk(byte[] result) {
+        Map<String, Object> m = decodeMap(result);
+        if (m.containsKey("e")) throw new EngineException((int) Json.num(m, "e", 500), Json.str(m, "m", null));
+        return m;
     }
 
     static byte[] encodeResult(RunResult r) {
@@ -216,7 +274,7 @@ final class CommandBacklog {
     }
 
     static RunResult decodeResult(byte[] bytes) {
-        Map<String, Object> m = Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
+        Map<String, Object> m = decodeMap(bytes);
         if (m.containsKey("e")) {
             return new RunResult(null, (int) Json.num(m, "e", 500), Json.str(m, "m", null));
         }
@@ -277,6 +335,8 @@ final class CommandBacklog {
         private final AtomicBoolean running = new AtomicBoolean();
         private final AtomicBoolean dirty = new AtomicBoolean();
         private final AtomicBoolean rescan = new AtomicBoolean(true);
+        /** The latest due tokens handed out and not yet acted on; a later read replaces them. */
+        private final AtomicReference<List<Token>> due = new AtomicReference<>();
         /** The highest {@code seq} this loop has read; a rescan reads from the start again. Touched by the loop thread only. */
         private long watermark;
 
@@ -288,6 +348,11 @@ final class CommandBacklog {
         /** {@link #kick}, with the next batch reading from the lowest pending row. */
         void rescan() {
             rescan.set(true);
+            kick();
+        }
+
+        void due(List<Token> tokens) {
+            due.set(tokens);
             kick();
         }
 
@@ -306,6 +371,8 @@ final class CommandBacklog {
                     LOG.log(System.Logger.Level.WARNING, () -> "command batch on partition " + partition + " failed: " + e);
                     applied = 0;
                 }
+                List<Token> tokens = due.getAndSet(null);
+                if (tokens != null) sweep(tokens);
                 if (applied >= settings.batchMax() || dirty.get()) continue;
                 running.set(false);
                 if (!dirty.get() || !running.compareAndSet(false, true)) return;
@@ -324,8 +391,7 @@ final class CommandBacklog {
                     BufferedTx tx = BufferedTx.of(raw);
                     List<Rows.CommandResult> results = new ArrayList<>(read.size());
                     for (Rows.PendingCommand row : read) {
-                        RunResult r = applier.apply(tx, decoder.apply(row.payload()), queuesOf(row.id()));
-                        results.add(new Rows.CommandResult(row.id(), encodeResult(r)));
+                        results.add(new Rows.CommandResult(row.id(), applier.apply(tx, row, queuesOf(row.id()))));
                     }
                     tx.flush();
                     tx.completeCommands(results, System.currentTimeMillis());
@@ -361,23 +427,20 @@ final class CommandBacklog {
             LOG.log(System.Logger.Level.DEBUG, () -> "command batch of " + rows.size() + " on partition "
                     + partition + " rolled back; replaying each command in its own transaction");
             for (Rows.PendingCommand row : rows) {
-                RunResult rejected = null;
+                byte[] rejected = null;
                 try {
                     transactions.inShard(shard, raw -> {
                         BufferedTx tx = BufferedTx.of(raw);
-                        RunResult r = applier.apply(tx, decoder.apply(row.payload()), queuesOf(row.id()));
+                        byte[] r = applier.apply(tx, row, queuesOf(row.id()));
                         tx.flush();
-                        tx.completeCommands(List.of(new Rows.CommandResult(row.id(), encodeResult(r))),
-                                System.currentTimeMillis());
+                        tx.completeCommands(List.of(new Rows.CommandResult(row.id(), r)), System.currentTimeMillis());
                         return null;
                     });
-                } catch (EngineException e) {
-                    rejected = RunResult.reject(e);
                 } catch (RuntimeException e) {
-                    rejected = new RunResult(null, 500, e.toString());
+                    rejected = encodeError(e);
                 }
                 if (rejected != null) {
-                    byte[] result = encodeResult(rejected);
+                    byte[] result = rejected;
                     transactions.readShard(shard, raw -> {
                         raw.completeCommands(List.of(new Rows.CommandResult(row.id(), result)), System.currentTimeMillis());
                         return null;
@@ -386,6 +449,37 @@ final class CommandBacklog {
                 count(1);
             }
             answer(shard, ids(rows));
+        }
+
+        /** Acts on {@code tokens} in one transaction; if it rolls back, on each in its own, so a broken one fails alone. */
+        private void sweep(List<Token> tokens) {
+            try {
+                transactions.inShard(shard, raw -> {
+                    BufferedTx tx = BufferedTx.of(raw);
+                    for (Token t : tokens) applier.sweep(tx, t);
+                    tx.flush();
+                    return null;
+                });
+                swept.addAndGet(tokens.size());
+                return;
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.DEBUG, () -> "sweep of " + tokens.size() + " on partition " + partition
+                        + " rolled back (" + e + "); acting on each token in its own transaction");
+            }
+            for (Token t : tokens) {
+                try {
+                    transactions.inShard(shard, raw -> {
+                        BufferedTx tx = BufferedTx.of(raw);
+                        applier.sweep(tx, t);
+                        tx.flush();
+                        return null;
+                    });
+                    swept.incrementAndGet();
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, () -> "sweep of " + t.id + " on partition " + partition
+                            + " failed: " + e);
+                }
+            }
         }
     }
 

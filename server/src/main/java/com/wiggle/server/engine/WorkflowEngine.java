@@ -68,6 +68,11 @@ public final class WorkflowEngine {
     private final ReportMailboxes mailboxes;
     /** Null unless partitioning is on under {@link Partitioning.Variant#B1}. */
     private final CommandBacklog backlog;
+    private final Function<byte[], Run> runDecoder;
+    private final long createdAt = System.currentTimeMillis();
+
+    /** The partition list of the tokens of unpartitioned instances, which the leader sweeps. */
+    private static final List<Integer> UNPARTITIONED = List.of(-1);
 
     public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis) {
         this(storage, definitions, defaultLeaseMillis, InstanceIds.onShard(0));
@@ -118,9 +123,10 @@ public final class WorkflowEngine {
         }
         this.mailboxes              = partitioning.on() && !viaBacklog ? new ReportMailboxes(partitioning, this::applyBatch) : null;
         if (mailboxes != null) mailboxes.startLogging(10_000);
+        this.runDecoder             = runDecoder;
         this.backlog                = viaBacklog ? new CommandBacklog(transactions, storage.instanceShards(),
-                partitioning.partitions(), CommandBacklog.Settings.fromEnvironment(partitioning), runDecoder,
-                (tx, run, queues) -> RunResult.of(reportIn(tx, run, queues))).start() : null;
+                partitioning.partitions(), CommandBacklog.Settings.fromEnvironment(partitioning),
+                new BacklogApplier()).start() : null;
     }
 
     /** The command backlog's counters, or null when it is not in use. */
@@ -185,7 +191,15 @@ public final class WorkflowEngine {
     }
 
     public void cancel(String instanceId, String reason) {
-        List<String> children = transactions.inTx(instanceId, tx -> instances.cancel(tx, instanceId, reason));
+        List<String> children;
+        if (viaBacklog(instanceId)) {
+            Map<String, Object> command = new LinkedHashMap<>();
+            command.put("i", instanceId);
+            command.put("r", reason);
+            children = stringList(awaitCommand(instanceId, CommandBacklog.KIND_CANCEL, command, null).get("c"));
+        } else {
+            children = transactions.inTx(instanceId, tx -> instances.cancel(tx, instanceId, reason));
+        }
         // Cancelling in separate transactions keeps lock ordering one-way (child -> parent only).
         for (String child : children) {
             try {
@@ -395,8 +409,8 @@ public final class WorkflowEngine {
                 locked.add(run);
                 continue;
             }
-            queued.put(run.startTaskId(), backlog.submit(transactions.shardOf(run.startTaskId()),
-                    partition.getAsInt(), run.startTaskId(), payloads.get(i), queues));
+            queued.put(run.startTaskId(), backlog.submit(run.startTaskId(), CommandBacklog.KIND_REPORT,
+                    payloads.get(i), queues).thenApply(CommandBacklog::decodeResult));
         }
         return gather(runs, queued, locked.isEmpty() ? Map.of() : reportLocked(locked, queues));
     }
@@ -780,23 +794,113 @@ public final class WorkflowEngine {
      * {@code payload} merges into the context and the flow advances down the signal's path.
      */
     public void signal(String instanceId, String name, Object payload) {
-        transactions.inTxVoid(instanceId, raw -> bufferedVoid(raw, tx -> {
-            Instance inst = tx.lockInstance(instanceId).orElseThrow(() -> EngineException.notFound("instance"));
-            Instances.requireRunning(inst);
-            Token t = tx.awaitingSignal(instanceId, name)
-                    .orElseThrow(() -> EngineException.conflict(
-                            "instance " + instanceId + " is not waiting for signal '" + name + "'"));
+        if (viaBacklog(instanceId)) {
+            Map<String, Object> command = new LinkedHashMap<>();
+            command.put("i", instanceId);
+            command.put("n", name);
+            if (payload != null) command.put("p", payload);
+            awaitCommand(instanceId, CommandBacklog.KIND_SIGNAL, command, null);
+            return;
+        }
+        transactions.inTxVoid(instanceId, raw -> bufferedVoid(raw, tx -> signalIn(tx, instanceId, name, payload)));
+    }
+
+    private void signalIn(Tx tx, String instanceId, String name, Object payload) {
+        Instance inst = tx.lockInstance(instanceId).orElseThrow(() -> EngineException.notFound("instance"));
+        Instances.requireRunning(inst);
+        Token t = tx.awaitingSignal(instanceId, name)
+                .orElseThrow(() -> EngineException.conflict(
+                        "instance " + instanceId + " is not waiting for signal '" + name + "'"));
+        long now = System.currentTimeMillis();
+        LazyGraph def = definitions.graph(tx, t.workflow, t.version);
+        Node node = def.node(t.nodeId);
+        TokenPayload contPayload = Scopes.mergeIntoScope(inst, t.payload, payload);
+        Tokens.settle(tx, t, now);
+        Instances.touch(tx, inst, now);
+        Token cont = Tokens.continueAt(tx, inst, t, node.next(), contPayload, now);
+        LOG.log(System.Logger.Level.DEBUG, () -> "signal: '" + name + "' delivered to instance "
+                + inst.id + " -> " + node.next());
+        drive(tx, def, inst, new ArrayDeque<>(List.of(cont)), now);
+    }
+
+    /** Whether writes of {@code id}, an instance or task id, go through the command backlog. */
+    private boolean viaBacklog(String id) {
+        return backlog != null && ShardIds.partitionOf(id).isPresent();
+    }
+
+    /** Submits a command for {@code id} and waits for it; an engine rejection is thrown as it was raised. */
+    private Map<String, Object> awaitCommand(String id, int kind, Map<String, Object> command, Predicate<String> queues) {
+        byte[] payload = Json.write(command).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] result;
+        try {
+            result = backlog.submit(id, kind, payload, queues).join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException re) throw re;
+            throw e;
+        }
+        return CommandBacklog.requireOk(result);
+    }
+
+    private static List<String> stringList(Object o) {
+        if (!(o instanceof List<?> l)) return List.of();
+        List<String> out = new ArrayList<>(l.size());
+        for (Object e : l) out.add(String.valueOf(e));
+        return out;
+    }
+
+    /** What the command backlog's owner loops apply: commands by kind, and due tokens by status. */
+    private final class BacklogApplier implements CommandBacklog.Applier {
+
+        @Override
+        public byte[] apply(Tx tx, Rows.PendingCommand row, Predicate<String> queues) {
+            if (row.kind() == CommandBacklog.KIND_REPORT) {
+                return CommandBacklog.encodeResult(RunResult.of(reportIn(tx, runDecoder.apply(row.payload()), queues)));
+            }
+            Map<String, Object> c = CommandBacklog.decodeMap(row.payload());
+            Map<String, Object> result = new LinkedHashMap<>();
+            switch (row.kind()) {
+                case CommandBacklog.KIND_FAIL -> failIn(tx, Json.str(c, "t", null), Json.str(c, "o", null),
+                        Json.str(c, "m", null), Json.bool(c, "r", false), queues);
+                case CommandBacklog.KIND_SIGNAL -> signalIn(tx, Json.str(c, "i", null), Json.str(c, "n", null), c.get("p"));
+                case CommandBacklog.KIND_CANCEL -> result.put("c",
+                        instances.cancel(tx, Json.str(c, "i", null), Json.str(c, "r", null)));
+                default -> throw new IllegalStateException("unknown command kind " + row.kind());
+            }
+            return CommandBacklog.encodeResult(result);
+        }
+
+        @Override
+        public List<Token> due(Tx tx, List<Integer> partitions, int max) {
             long now = System.currentTimeMillis();
-            LazyGraph def = definitions.graph(tx, t.workflow, t.version);
-            Node node = def.node(t.nodeId);
-            TokenPayload contPayload = Scopes.mergeIntoScope(inst, t.payload, payload);
-            Tokens.settle(tx, t, now);
-            Instances.touch(tx, inst, now);
-            Token cont = Tokens.continueAt(tx, inst, t, node.next(), contPayload, now);
-            LOG.log(System.Logger.Level.DEBUG, () -> "signal: '" + name + "' delivered to instance "
-                    + inst.id + " -> " + node.next());
-            drive(tx, def, inst, new ArrayDeque<>(List.of(cont)), now);
-        }));
+            List<Token> due = new ArrayList<>(tx.dueTimers(partitions, now, max));
+            due.addAll(tx.dueRetries(partitions, now, max));
+            due.addAll(tx.dueSignals(partitions, now, max));
+            for (Token t : tx.expiredLeases(partitions, now, max)) {
+                if (!spared(t, now)) due.add(t);
+            }
+            return due;
+        }
+
+        @Override
+        public void sweep(Tx tx, Token due) {
+            switch (due.status) {
+                case WAITING -> {
+                    if (due.kind == NodeKind.SLEEP) fireTimer(tx, due);
+                    else promoteRetry(tx, due);
+                }
+                case AWAITING -> escalateOrFailSignal(tx, due);
+                case RUNNING -> reclaimOrphan(tx, due);
+                default -> { }
+            }
+        }
+    }
+
+    /**
+     * Whether an expired lease is left alone: for one lease length after this engine started, a
+     * task claimed before it started keeps its lease, as the leader's sweep does after it takes over.
+     */
+    private boolean spared(Token t, long now) {
+        return now < createdAt + defaultLeaseMillis && t.startedAt != null && t.startedAt < createdAt;
     }
 
     /**
@@ -842,7 +946,9 @@ public final class WorkflowEngine {
 
     /** Leader duty: advance sleep timers that have come due. */
     public int fireDueTimers(int max) {
-        List<Token> due = transactions.readEach(tx -> tx.dueTimers(System.currentTimeMillis(), max));
+        long now = System.currentTimeMillis();
+        List<Token> due = transactions.readEach(tx -> backlog == null ? tx.dueTimers(now, max)
+                : tx.dueTimers(UNPARTITIONED, now, max));
         logDue("fireDueTimers", due);
         return sweep(due, "timer", this::fireTimer);
     }
@@ -864,7 +970,9 @@ public final class WorkflowEngine {
 
     /** Leader duty: retries parked for their backoff become dispatchable once it has run out. */
     public int promoteDueRetries(int max) {
-        List<Token> due = transactions.readEach(tx -> tx.dueRetries(System.currentTimeMillis(), max));
+        long now = System.currentTimeMillis();
+        List<Token> due = transactions.readEach(tx -> backlog == null ? tx.dueRetries(now, max)
+                : tx.dueRetries(UNPARTITIONED, now, max));
         logDue("promoteDueRetries", due);
         return sweep(due, "retry promotion of", this::promoteRetry);
     }
@@ -882,7 +990,9 @@ public final class WorkflowEngine {
 
     /** Leader duty: signal waits whose deadline has passed escalate (to {@code altNext}) or fail. */
     public int fireDueSignalDeadlines(int max) {
-        List<Token> due = transactions.readEach(tx -> tx.dueSignals(System.currentTimeMillis(), max));
+        long now = System.currentTimeMillis();
+        List<Token> due = transactions.readEach(tx -> backlog == null ? tx.dueSignals(now, max)
+                : tx.dueSignals(UNPARTITIONED, now, max));
         logDue("fireDueSignalDeadlines", due);
         return sweep(due, "signal deadline", this::escalateOrFailSignal);
     }
@@ -919,7 +1029,9 @@ public final class WorkflowEngine {
      * their lease may have run out only because their worker could not reach the cell, so it stays put.
      */
     public int reclaimExpiredLeases(int max, long spareClaimedBefore) {
-        List<Token> orphans = transactions.readEach(tx -> tx.expiredLeases(System.currentTimeMillis(), max)).stream()
+        long now = System.currentTimeMillis();
+        List<Token> orphans = transactions.readEach(tx -> backlog == null ? tx.expiredLeases(now, max)
+                        : tx.expiredLeases(UNPARTITIONED, now, max)).stream()
                 .filter(t -> t.startedAt == null || t.startedAt >= spareClaimedBefore)
                 .toList();
         logDue("reclaimExpiredLeases", orphans);
@@ -945,17 +1057,30 @@ public final class WorkflowEngine {
 
     /** The same, for a caller that serves only the queues {@code queues} accepts (null: every queue). */
     public void fail(String taskId, String leaseOwner, String message, boolean retryable, Predicate<String> queues) {
-        transactions.inTxVoid(taskId, raw -> bufferedVoid(raw, tx -> {
-            LockedTask locked = Tokens.lock(tx, taskId);
-            Instance inst = locked.inst();
-            Token t = locked.token();
-            Tokens.requireQueue(t, queues);
-            Tokens.requireLease(t, leaseOwner);
-            if (!inst.status.live()) return;
-            Node node = definitions.graph(tx, t.workflow, t.version).node(t.nodeId);
-            if (StepIo.ENABLED) StepIo.record(t, Scopes.dispatchContext(inst, t), null);
-            settleFailure(tx, inst, t, node, message, message, retryable, System.currentTimeMillis());
-        }));
+        if (viaBacklog(taskId)) {
+            Map<String, Object> command = new LinkedHashMap<>();
+            command.put("t", taskId);
+            command.put("o", leaseOwner);
+            command.put("m", message);
+            command.put("r", retryable);
+            awaitCommand(taskId, CommandBacklog.KIND_FAIL, command, queues);
+            return;
+        }
+        transactions.inTxVoid(taskId, raw -> bufferedVoid(raw,
+                tx -> failIn(tx, taskId, leaseOwner, message, retryable, queues)));
+    }
+
+    private void failIn(Tx tx, String taskId, String leaseOwner, String message, boolean retryable,
+                        Predicate<String> queues) {
+        LockedTask locked = Tokens.lock(tx, taskId);
+        Instance inst = locked.inst();
+        Token t = locked.token();
+        Tokens.requireQueue(t, queues);
+        Tokens.requireLease(t, leaseOwner);
+        if (!inst.status.live()) return;
+        Node node = definitions.graph(tx, t.workflow, t.version).node(t.nodeId);
+        if (StepIo.ENABLED) StepIo.record(t, Scopes.dispatchContext(inst, t), null);
+        settleFailure(tx, inst, t, node, message, message, retryable, System.currentTimeMillis());
     }
 
     /**

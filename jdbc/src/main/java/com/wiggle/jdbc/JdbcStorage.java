@@ -741,6 +741,16 @@ public final class JdbcStorage implements Storage {
             new Migration(43, "command-backlog-vacuum", """
             ALTER TABLE wf_command SET (autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 5000,
               autovacuum_vacuum_cost_delay = 0, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 5000);
+            """, Dialect::supportsPartialIndexes),
+            // The partition of the token's instance, read from its id; -1 for an unpartitioned one.
+            // Rows written before this migration read -1 whatever their id.
+            new Migration(44, "token-partition", """
+            ALTER TABLE wf_token ADD COLUMN IF NOT EXISTS part INT NOT NULL DEFAULT -1;
+            """),
+            new Migration(45, "token-partition-sweep-indexes", """
+            CREATE INDEX IF NOT EXISTS ix_token_waiting_part ON wf_token (part, available_at) WHERE status='WAITING';
+            CREATE INDEX IF NOT EXISTS ix_token_awaiting_part ON wf_token (part, available_at) WHERE status='AWAITING';
+            CREATE INDEX IF NOT EXISTS ix_token_running_part ON wf_token (part, lease_expires) WHERE status='RUNNING';
             """, Dialect::supportsPartialIndexes));
 
     /** How {@link #migrate()} treats pending schema changes. */
@@ -1990,10 +2000,10 @@ public final class JdbcStorage implements Storage {
         private static final String INSERT_TOKEN = "INSERT INTO wf_token (id,instance_id,workflow,version,"
                 + "node_id,kind,status,activity,queue,attempt,available_at,lease_owner,lease_expires,join_stack,"
                 + "last_error,created_at,updated_at,payload,comp_seq,started_at,finished_at,inst_created_at,"
-                + "correlation_id,step_input,step_output) VALUES "
+                + "correlation_id,step_input,step_output,part) VALUES "
                 + "(:id,:instanceId,:workflow,:version,:nodeId,:kind,:status,:activity,:queue,:attempt,"
                 + ":availableAt,:leaseOwner,:leaseExpires,:joinStack,:lastError,:createdAt,:updatedAt,:payload,"
-                + ":compSeq,:startedAt,:finishedAt,:instCreatedAt,:correlationId,:stepInput,:stepOutput)";
+                + ":compSeq,:startedAt,:finishedAt,:instCreatedAt,:correlationId,:stepInput,:stepOutput,:part)";
 
         @Override public void insertToken(Token t) {
             bindToken(h.createUpdate(INSERT_TOKEN), t).execute();
@@ -2057,6 +2067,7 @@ public final class JdbcStorage implements Storage {
                     .bind("createdAt", t.createdAt)
                     .bind("instCreatedAt", t.instCreatedAt)
                     .bind("correlationId", t.correlationId)
+                    .bind("part", ShardIds.partitionOf(t.instanceId).orElse(-1))
                     .bind("payload", PayloadCodec.encode(t.payload));
         }
 
@@ -2785,6 +2796,36 @@ public final class JdbcStorage implements Storage {
                     .bind("before", doneBefore)
                     .bind("max", max)
                     .execute();
+        }
+
+        @Override public List<Token> dueTimers(List<Integer> partitions, long now, int max) {
+            return dueIn("status='WAITING' AND kind='SLEEP' AND available_at<=:now", "available_at", partitions, now, max);
+        }
+
+        @Override public List<Token> dueRetries(List<Integer> partitions, long now, int max) {
+            return dueIn("status='WAITING' AND kind IN ('TASK','PREDICATE') AND available_at<=:now", "available_at",
+                    partitions, now, max);
+        }
+
+        @Override public List<Token> dueSignals(List<Integer> partitions, long now, int max) {
+            return dueIn("status='AWAITING' AND kind='SIGNAL' AND available_at>0 AND available_at<=:now", "available_at",
+                    partitions, now, max);
+        }
+
+        @Override public List<Token> expiredLeases(List<Integer> partitions, long now, int max) {
+            return dueIn("status='RUNNING' AND lease_expires>0 AND lease_expires<:now", "lease_expires",
+                    partitions, now, max);
+        }
+
+        private List<Token> dueIn(String where, String order, List<Integer> partitions, long now, int max) {
+            if (partitions.isEmpty()) return List.of();
+            return h.createQuery("SELECT * FROM wf_token WHERE " + where + " AND part IN (<parts>) ORDER BY "
+                            + order + " LIMIT :max")
+                    .bind("now", now)
+                    .bindList("parts", partitions)
+                    .bind("max", max)
+                    .mapTo(Token.class)
+                    .list();
         }
 
         @Override public long appendEvent(Rows.Event e) {
