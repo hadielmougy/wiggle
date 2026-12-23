@@ -1,0 +1,29 @@
+  calls  | total_s | mean_ms |  rows   |                                                                              query                                                                               
+---------+---------+---------+---------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+   48443 |  5535.6 | 114.270 |  408240 | SELECT id,seq,instance_id,kind,receiver_node,payload FROM wf_command WHERE part=$1 AND status=0 ORDER BY seq LIMIT $2
+   19799 |   757.3 |  38.250 |  408240 | UPDATE wf_token SET status=$8,lease_owner=$1,lease_expires=$2,updated_at=$3,started_at=$4,finished_at=$9 WHERE id IN (SELECT id FROM wf_token WHERE status=$10 A
+ 1326780 |   390.7 |   0.294 | 1326780 | INSERT INTO wf_token (id,instance_id,workflow,version,node_id,kind,status,activity,queue,attempt,available_at,lease_owner,lease_expires,join_stack,last_error,cr
+  408240 |   247.5 |   0.606 |  408240 | SELECT t.*, i.id AS i_id,i.workflow AS i_workflow,i.version AS i_version,i.correlation_id AS i_correlation_id,i.status AS i_status,i.term_reason AS i_term_reaso
+  408240 |   165.5 |   0.405 |  408240 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  510300 |   148.2 |   0.290 |  510300 | UPDATE wf_instance SET status=$1,term_reason=$2,error=$3,context=$4,updated_at=$5,revision=revision+$7 WHERE id=$6
+  204120 |    92.2 |   0.452 |  204120 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  408240 |    67.5 |   0.165 |  408240 | UPDATE wf_command SET status=$4,result=$1,done_at=$2 WHERE id=$3
+  408240 |    39.8 |   0.098 |  408240 | INSERT INTO wf_command (id,part,instance_id,kind,receiver_node,payload,status) VALUES ($1,$2,$3,$4,$5,$6,$7)
+  102060 |    33.1 |   0.325 |  102060 | INSERT INTO wf_instance (id,workflow,version,correlation_id,status,term_reason,error,context,created_at,updated_at,revision,parent_token_id) VALUES ($1,$2,$3,$4
+  204120 |    32.8 |   0.160 |  204120 | INSERT INTO wf_event (instance_id,workflow,version,correlation_id,type,node_id,payload_ver,payload,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "se
+  204120 |    26.2 |   0.128 |  204120 | UPDATE wf_token SET join_arrived=join_arrived+$2 WHERE id=$1 RETURNING join_arrived
+  410752 |    18.0 |   0.044 |  410752 | SELECT * FROM wf_instance WHERE id=$1
+  102060 |     9.9 |   0.097 |       0 | SELECT $2 FROM wf_token WHERE instance_id=$1 AND status IN ($3,$4,$5,$6,$7) LIMIT $8
+   12864 |     6.2 |   0.480 |  408240 | DELETE FROM wf_command WHERE id IN (SELECT id FROM wf_command WHERE part=$1 AND status=1 AND done_at<$2 LIMIT $3)
+  102060 |     5.9 |   0.058 |  204120 | SELECT * FROM wf_token WHERE instance_id=$1 AND node_id=$2 AND status=$3 ORDER BY id
+  102060 |     4.6 |   0.045 |  102060 | SELECT * FROM wf_token WHERE id=$1
+      12 |     1.9 | 157.660 |    5224 | SELECT * FROM wf_instance WHERE $4=$5 AND workflow=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3
+     249 |     1.1 |   4.446 |       0 | SELECT * FROM wf_token WHERE status='RUNNING' AND lease_expires>0 AND lease_expires<$1 ORDER BY lease_expires LIMIT $2
+    1567 |     0.4 |   0.256 |   20371 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+    1921 |     0.4 |   0.203 |   19210 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    1738 |     0.4 |   0.214 |   19118 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+    1633 |     0.4 |   0.215 |   19596 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    1361 |     0.3 |   0.251 |   20415 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+    1390 |     0.3 |   0.241 |   19460 | SELECT id,status,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+(25 rows)
+

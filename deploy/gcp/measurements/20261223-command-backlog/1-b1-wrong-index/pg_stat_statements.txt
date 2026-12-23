@@ -1,0 +1,29 @@
+  calls  | total_s | mean_ms |  rows   |                                                                              query                                                                               
+---------+---------+---------+---------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  816360 |  3067.6 |   3.758 |  816360 | UPDATE wf_command SET status=$4,result=$1,done_at=$2 WHERE id=$3 AND status=$5
+   82277 |   732.9 |   8.907 |  816360 | UPDATE wf_token SET status=$8,lease_owner=$1,lease_expires=$2,updated_at=$3,started_at=$4,finished_at=$9 WHERE id IN (SELECT id FROM wf_token WHERE status=$10 A
+ 2653170 |   701.1 |   0.264 | 2653170 | INSERT INTO wf_token (id,instance_id,workflow,version,node_id,kind,status,activity,queue,attempt,available_at,lease_owner,lease_expires,join_stack,last_error,cr
+  816360 |   455.4 |   0.558 |  816360 | SELECT t.*, i.id AS i_id,i.workflow AS i_workflow,i.version AS i_version,i.correlation_id AS i_correlation_id,i.status AS i_status,i.term_reason AS i_term_reaso
+ 1020450 |   359.7 |   0.352 | 1020450 | UPDATE wf_instance SET status=$1,term_reason=$2,error=$3,context=$4,updated_at=$5,revision=revision+$7 WHERE id=$6
+  816360 |   292.8 |   0.359 |  816360 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  408180 |   165.5 |   0.405 |  408180 | UPDATE wf_token SET node_id=$1,kind=$2,status=$3,activity=$4,queue=$5,attempt=$6,available_at=$7,lease_owner=$8,lease_expires=$9,join_stack=$10,last_error=$11,u
+  816360 |    81.9 |   0.100 |  816360 | INSERT INTO wf_command (id,part,instance_id,kind,receiver_node,payload,status) VALUES ($1,$2,$3,$4,$5,$6,$7)
+  204090 |    79.9 |   0.392 |  204090 | INSERT INTO wf_instance (id,workflow,version,correlation_id,status,term_reason,error,context,created_at,updated_at,revision,parent_token_id) VALUES ($1,$2,$3,$4
+  408180 |    73.8 |   0.181 |  408180 | INSERT INTO wf_event (instance_id,workflow,version,correlation_id,type,node_id,payload_ver,payload,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING "se
+  408180 |    57.5 |   0.141 |  408180 | UPDATE wf_token SET join_arrived=join_arrived+$2 WHERE id=$1 RETURNING join_arrived
+  818184 |    36.8 |   0.045 |  818184 | SELECT * FROM wf_instance WHERE id=$1
+  204090 |    18.7 |   0.092 |       0 | SELECT $2 FROM wf_token WHERE instance_id=$1 AND status IN ($3,$4,$5,$6,$7) LIMIT $8
+   13248 |    16.6 |   1.250 |  731589 | DELETE FROM wf_command WHERE id IN (SELECT id FROM wf_command WHERE part=$1 AND status=1 AND done_at<$2 LIMIT $3)
+  227512 |    13.9 |   0.061 |  816360 | SELECT id,seq,instance_id,kind,receiver_node,payload FROM wf_command WHERE part=$1 AND status=0 ORDER BY seq LIMIT $2
+  204090 |    12.8 |   0.063 |  408180 | SELECT * FROM wf_token WHERE instance_id=$1 AND node_id=$2 AND status=$3 ORDER BY id
+   19105 |    11.1 |   0.579 |   57315 | SELECT id,result FROM wf_command WHERE id IN ($1,$2,$3) AND status=$4
+  204090 |    10.1 |   0.049 |  204090 | SELECT * FROM wf_token WHERE id=$1
+   12332 |     9.8 |   0.799 |   49328 | SELECT id,result FROM wf_command WHERE id IN ($1,$2,$3,$4) AND status=$5
+   54208 |     3.3 |   0.060 |  108416 | SELECT id,result FROM wf_command WHERE id IN ($1,$2) AND status=$3
+   87694 |     3.1 |   0.035 |   87694 | SELECT id,result FROM wf_command WHERE id IN ($1) AND status=$2
+      17 |     2.0 | 115.126 |    4744 | SELECT * FROM wf_instance WHERE $4=$5 AND workflow=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3
+    7826 |     1.7 |   0.218 |   39130 | SELECT id,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5) AND status=$6
+     286 |     1.5 |   5.184 |       0 | SELECT * FROM wf_token WHERE status='RUNNING' AND lease_expires>0 AND lease_expires<$1 ORDER BY lease_expires LIMIT $2
+    6152 |     1.1 |   0.180 |   36912 | SELECT id,result FROM wf_command WHERE id IN ($1,$2,$3,$4,$5,$6) AND status=$7
+(25 rows)
+
