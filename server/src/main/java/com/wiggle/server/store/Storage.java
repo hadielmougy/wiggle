@@ -64,6 +64,9 @@ public interface Storage extends AutoCloseable {
     /** Whether any shard has read replicas, so something must keep their lag measured. */
     default boolean hasReplicas() { return false; }
 
+    /** Whether every instance shard keeps the command backlog of spec chapter 87 §4 ({@code wf_command}). */
+    default boolean keepsCommandBacklog() { return false; }
+
     /** Stamps the replica-lag heartbeat on every primary that has replicas. The leader calls it about
      *  once a second. */
     default void beatPrimaries(long now) { }

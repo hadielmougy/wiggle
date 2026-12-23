@@ -431,7 +431,9 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
         run(resp, () -> {
             authz.requireAny(Permissions.TASK_POLL);
             List<WorkflowEngine.Run> runs = new ArrayList<>(req.getRunsCount());
+            List<byte[]> payloads = new ArrayList<>(req.getRunsCount());
             for (ReportedRun r : req.getRunsList()) {
+                payloads.add(r.toByteArray());
                 List<WorkflowEngine.StepInput> steps = stepInputs(r);
                 for (WorkflowEngine.StepInput step : steps) {
                     for (com.wiggle.core.CreatedBranch b : step.branches()) requireSubFlowStarts(b.steps());
@@ -439,7 +441,7 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
                 runs.add(new WorkflowEngine.Run(r.getTaskId(), r.getLeaseOwner(), steps, r.getFinal(),
                         CriteriaWire.decode(r.getCriteriaList())));
             }
-            Map<String, WorkflowEngine.RunResult> results = engine.report(runs, servedQueues());
+            Map<String, WorkflowEngine.RunResult> results = engine.report(runs, payloads, servedQueues());
             ReportStepsResult.Builder out = ReportStepsResult.newBuilder();
             for (WorkflowEngine.Run submitted : runs) {
                 WorkflowEngine.RunResult r = results.get(submitted.startTaskId());
@@ -481,7 +483,7 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
                 .setNextTaskId(out.nextTaskId() == null ? "" : out.nextTaskId());
     }
 
-    private static List<WorkflowEngine.StepInput> stepInputs(ReportedRun req) {
+    static List<WorkflowEngine.StepInput> stepInputs(ReportedRun req) {
         return stepInputs(req.getStepsList());
     }
 

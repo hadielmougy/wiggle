@@ -122,6 +122,10 @@ public final class ReplicatedStorage implements Storage {
         return null;
     }
 
+    @Override public boolean keepsCommandBacklog() {
+        return primary.keepsCommandBacklog();
+    }
+
     @Override public boolean hasReplicas() {
         return !replicas.isEmpty();
     }
