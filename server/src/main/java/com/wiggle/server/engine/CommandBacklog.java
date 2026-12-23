@@ -30,14 +30,19 @@ import java.util.function.Predicate;
  * report is inserted into {@code wf_command}, the partition's apply loop reads its pending rows in
  * {@code seq} order and applies them in one transaction that also marks them done, and the waiting
  * caller is answered from the done rows. Inserts arriving while one is in flight for the same shard
- * go out together. Wake-ups between the two halves are in memory, with a periodic sweep that also
- * picks up rows left by an earlier run.
+ * go out together, one at a time per shard, so a shard's rows commit in {@code seq} order and each loop
+ * reads past the highest {@code seq} it has seen; it reads from the lowest pending row on start, once a
+ * minute and after an unknown commit outcome. Wake-ups between the two halves are in memory, with a
+ * periodic sweep that also picks up rows left by an earlier run.
  */
 final class CommandBacklog {
 
     private static final System.Logger LOG = System.getLogger(CommandBacklog.class.getName());
 
     static final int KIND_REPORT = 1;
+
+    /** How often each partition's loop reads its pending rows from the start, past its watermark. */
+    private static final long RESCAN_MILLIS = 60_000;
 
     /** Applies one run inside {@code tx}; a throw rolls the batch back. */
     @FunctionalInterface
@@ -117,12 +122,18 @@ final class CommandBacklog {
 
     private void sweepLoop() {
         long lastRetention = 0;
+        long lastRescan = 0;
         while (true) {
             try {
-                for (int shard : shards) {
-                    for (int p = 0; p < partitions; p++) owner(shard, p).kick();
-                }
                 long now = System.currentTimeMillis();
+                boolean rescan = now - lastRescan >= RESCAN_MILLIS;
+                if (rescan) lastRescan = now;
+                for (int shard : shards) {
+                    for (int p = 0; p < partitions; p++) {
+                        if (rescan) owner(shard, p).rescan();
+                        else owner(shard, p).kick();
+                    }
+                }
                 if (now - lastRetention >= 1_000) {
                     lastRetention = now;
                     for (int shard : shards) {
@@ -265,10 +276,19 @@ final class CommandBacklog {
         private final int partition;
         private final AtomicBoolean running = new AtomicBoolean();
         private final AtomicBoolean dirty = new AtomicBoolean();
+        private final AtomicBoolean rescan = new AtomicBoolean(true);
+        /** The highest {@code seq} this loop has read; a rescan reads from the start again. Touched by the loop thread only. */
+        private long watermark;
 
         Owner(int shard, int partition) {
             this.shard = shard;
             this.partition = partition;
+        }
+
+        /** {@link #kick}, with the next batch reading from the lowest pending row. */
+        void rescan() {
+            rescan.set(true);
+            kick();
         }
 
         void kick() {
@@ -295,10 +315,11 @@ final class CommandBacklog {
         /** One batch; how many rows it read. */
         private int applyOnce() {
             List<Rows.PendingCommand> read = new ArrayList<>();
+            long after = rescan.getAndSet(false) ? 0 : watermark;
             try {
                 transactions.inShard(shard, raw -> {
                     read.clear();
-                    read.addAll(raw.pendingCommands(partition, settings.batchMax()));
+                    read.addAll(raw.pendingCommands(partition, after, settings.batchMax()));
                     if (read.isEmpty()) return null;
                     BufferedTx tx = BufferedTx.of(raw);
                     List<Rows.CommandResult> results = new ArrayList<>(read.size());
@@ -315,16 +336,20 @@ final class CommandBacklog {
                     LOG.log(System.Logger.Level.WARNING, () -> "command batch of " + read.size() + " on partition "
                             + partition + ": commit outcome unknown, reading it back (" + e + ")");
                     answer(shard, ids(read));
+                    rescan.set(true);
                     dirty.set(true);
                     return 0;
                 }
                 replaySingly(read);
+                if (!read.isEmpty()) watermark = Math.max(watermark, read.getLast().seq());
                 return read.size();
             } catch (RuntimeException e) {
                 replaySingly(read);
+                if (!read.isEmpty()) watermark = Math.max(watermark, read.getLast().seq());
                 return read.size();
             }
             if (read.isEmpty()) return 0;
+            watermark = Math.max(watermark, read.getLast().seq());
             count(read.size());
             answer(shard, ids(read));
             return read.size();

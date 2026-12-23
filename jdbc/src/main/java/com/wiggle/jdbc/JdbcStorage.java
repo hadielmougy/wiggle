@@ -735,6 +735,12 @@ public final class JdbcStorage implements Storage {
             new Migration(42, "command-backlog-indexes", """
             CREATE INDEX IF NOT EXISTS ix_command_pending ON wf_command (part, seq) WHERE status=0;
             CREATE INDEX IF NOT EXISTS ix_command_done ON wf_command (part, done_at) WHERE status=1;
+            """, Dialect::supportsPartialIndexes),
+            // Every backlog row is updated once and deleted once, so its dead tuples are vacuumed
+            // by count, not by the table's share of them.
+            new Migration(43, "command-backlog-vacuum", """
+            ALTER TABLE wf_command SET (autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_threshold = 5000,
+              autovacuum_vacuum_cost_delay = 0, autovacuum_analyze_scale_factor = 0, autovacuum_analyze_threshold = 5000);
             """, Dialect::supportsPartialIndexes));
 
     /** How {@link #migrate()} treats pending schema changes. */
@@ -2742,10 +2748,11 @@ public final class JdbcStorage implements Storage {
             requireOneRowEach(b.execute(), "insert wf_command");
         }
 
-        @Override public List<Rows.PendingCommand> pendingCommands(int partition, int max) {
+        @Override public List<Rows.PendingCommand> pendingCommands(int partition, long afterSeq, int max) {
             return h.createQuery("SELECT id,seq,instance_id,kind,receiver_node,payload FROM wf_command "
-                            + "WHERE part=:part AND status=0 ORDER BY seq LIMIT :max")
+                            + "WHERE part=:part AND status=0 AND seq>:after ORDER BY seq LIMIT :max")
                     .bind("part", partition)
+                    .bind("after", afterSeq)
                     .bind("max", max)
                     .map((rs, ctx) -> new Rows.PendingCommand(rs.getString("id"), rs.getLong("seq"),
                             rs.getString("instance_id"), rs.getInt("kind"), rs.getString("receiver_node"),

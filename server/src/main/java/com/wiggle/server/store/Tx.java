@@ -94,8 +94,8 @@ public interface Tx extends ReadTx, GraphStore {
         throw new UnsupportedOperationException("this store keeps no command backlog");
     }
 
-    /** Up to {@code max} pending rows of {@code partition}, in {@code seq} order. */
-    default List<Rows.PendingCommand> pendingCommands(int partition, int max) {
+    /** Up to {@code max} pending rows of {@code partition} with {@code seq} above {@code afterSeq}, in {@code seq} order. */
+    default List<Rows.PendingCommand> pendingCommands(int partition, long afterSeq, int max) {
         throw new UnsupportedOperationException("this store keeps no command backlog");
     }
 

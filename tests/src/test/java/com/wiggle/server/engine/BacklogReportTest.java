@@ -110,7 +110,7 @@ class BacklogReportTest {
     private int pending() {
         return storage.inTx(tx -> {
             int n = 0;
-            for (int p = 0; p < PARTITIONS; p++) n += tx.pendingCommands(p, 1_000).size();
+            for (int p = 0; p < PARTITIONS; p++) n += tx.pendingCommands(p, 0, 1_000).size();
             return n;
         });
     }
