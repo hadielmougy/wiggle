@@ -18,7 +18,9 @@ public record Partitioning(int partitions, int batchMax, long lingerMicros, int 
         /** One command per transaction, applied in mailbox order. */
         C0,
         /** Every command of a batch in one transaction and one commit. */
-        C1
+        C1,
+        /** C1 fed from the command backlog of spec chapter 87 §4, this node owning every partition. */
+        B1
     }
 
     public static final Partitioning OFF = new Partitioning(0, 64, 0, 4096, Variant.C1);
@@ -51,12 +53,12 @@ public record Partitioning(int partitions, int batchMax, long lingerMicros, int 
         String v = raw.trim().toUpperCase(Locale.ROOT);
         if (v.equals("C2")) {
             throw new IllegalArgumentException("WIGGLE_PARTITION_VARIANT=c2 reads the instance without its row "
-                    + "lock, which is only sound under the ownership fence; this build has no fence. Use c0 or c1.");
+                    + "lock, which is only sound under the ownership fence; this build has no fence. Use c0, c1 or b1.");
         }
         try {
             return Variant.valueOf(v);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("WIGGLE_PARTITION_VARIANT is c0 or c1, not '" + raw + "'");
+            throw new IllegalArgumentException("WIGGLE_PARTITION_VARIANT is c0, c1 or b1, not '" + raw + "'");
         }
     }
 }

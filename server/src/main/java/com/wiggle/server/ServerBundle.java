@@ -10,6 +10,7 @@ import com.wiggle.server.engine.Partitioning;
 import com.wiggle.server.engine.WorkflowEngine;
 import com.wiggle.server.grpc.Authorizer;
 import com.wiggle.server.grpc.GrpcApi;
+import com.wiggle.server.grpc.ReportWire;
 import com.wiggle.server.http.HealthServer;
 import com.wiggle.server.search.Search;
 import com.wiggle.server.search.SearchIndex;
@@ -47,7 +48,7 @@ final class ServerBundle {
         this.engine = new WorkflowEngine(storage, new DefinitionRegistry(storage), config.defaultLease().toMillis(),
                 config.topology() == null ? InstanceIds.across(storage.instanceShards())
                         : new Placement(config.topology(), System::currentTimeMillis),
-                Partitioning.fromEnvironment());
+                Partitioning.fromEnvironment(), ReportWire::decode);
         this.replicaMonitor = new ReplicaMonitor(storage, cluster, 1_000);
         this.housekeeper = new Housekeeper(engine, cluster, config.pollInterval(),
                 config.retention(), config.housekeepingBatch(), Housekeeper.adaptiveByDefault(),

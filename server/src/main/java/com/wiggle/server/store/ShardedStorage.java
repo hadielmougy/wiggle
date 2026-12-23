@@ -283,6 +283,10 @@ public final class ShardedStorage implements Storage {
     }
 
     /** The shard ids with each shard's own fingerprint, in order; null when any shard has none. */
+    @Override public boolean keepsCommandBacklog() {
+        return members.stream().allMatch(m -> m.storage().keepsCommandBacklog());
+    }
+
     @Override public boolean hasReplicas() {
         return members.stream().anyMatch(m -> m.storage().hasReplicas());
     }

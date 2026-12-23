@@ -306,6 +306,12 @@ class NoTableScanTest {
         tx.deleteEvents(now - 60_000, null, 10);
         tx.deleteEvents(now - 60_000, seq, 10);
 
+        tx.insertCommands(List.of(new Rows.Command("noscan-cmd", 3, inst.id, 1, "noscan", new byte[] {1})));
+        tx.pendingCommands(3, 0, 10);
+        tx.completeCommands(List.of(new Rows.CommandResult("noscan-cmd", new byte[] {2})), now);
+        tx.doneCommands(List.of("noscan-cmd"));
+        tx.deleteDoneCommands(3, now + 1, 10);
+
         tx.putAuthRole(new Rows.AuthRole("noscan-role", Set.of("instances.read"), false, now, now));
         tx.authRoles();
         tx.putAuthUser(new Rows.AuthUser("noscan-user", "h", "s", 1, false, now, now));

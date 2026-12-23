@@ -9,6 +9,7 @@ import com.wiggle.server.store.Rows.ServerNode;
 import com.wiggle.server.store.Rows.Token;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -87,6 +88,31 @@ public interface Tx extends ReadTx, GraphStore {
 
     /** Deletes up to {@code max} documents whose instance last changed before {@code updatedBefore}. */
     int deleteSearchDocsBefore(long updatedBefore, int max);
+
+    /** Inserts backlog rows, all in one statement where the store can (spec chapter 87 §4). */
+    default void insertCommands(List<Rows.Command> commands) {
+        throw new UnsupportedOperationException("this store keeps no command backlog");
+    }
+
+    /** Up to {@code max} pending rows of {@code partition} with {@code seq} above {@code afterSeq}, in {@code seq} order. */
+    default List<Rows.PendingCommand> pendingCommands(int partition, long afterSeq, int max) {
+        throw new UnsupportedOperationException("this store keeps no command backlog");
+    }
+
+    /** Marks each row done with its result at {@code now}. */
+    default void completeCommands(List<Rows.CommandResult> results, long now) {
+        throw new UnsupportedOperationException("this store keeps no command backlog");
+    }
+
+    /** The results of those of {@code ids} that are done; a pending or absent id is left out. */
+    default Map<String, byte[]> doneCommands(List<String> ids) {
+        throw new UnsupportedOperationException("this store keeps no command backlog");
+    }
+
+    /** Deletes up to {@code max} done rows of {@code partition} done before {@code doneBefore}. */
+    default int deleteDoneCommands(int partition, long doneBefore, int max) {
+        throw new UnsupportedOperationException("this store keeps no command backlog");
+    }
 
     void insertInstance(Instance instance);
 

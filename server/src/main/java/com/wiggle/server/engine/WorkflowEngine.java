@@ -10,6 +10,7 @@ import com.wiggle.server.store.Rows.Token;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -63,8 +64,10 @@ public final class WorkflowEngine {
     private final StepChain stepChain;
     private final LocalAsyncBatch localAsyncBatch;
     private final Partitioning partitioning;
-    /** Null when partitioning is off. */
+    /** Null when partitioning is off, or under {@link Partitioning.Variant#B1}. */
     private final ReportMailboxes mailboxes;
+    /** Null unless partitioning is on under {@link Partitioning.Variant#B1}. */
+    private final CommandBacklog backlog;
 
     public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis) {
         this(storage, definitions, defaultLeaseMillis, InstanceIds.onShard(0));
@@ -80,6 +83,15 @@ public final class WorkflowEngine {
      */
     public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis, InstanceIds idMinter,
                           Partitioning partitioning) {
+        this(storage, definitions, defaultLeaseMillis, idMinter, partitioning, null);
+    }
+
+    /**
+     * @param runDecoder reads back a run from the payload {@link #report(List, List, Predicate)} was given
+     *                   with it; required under {@link Partitioning.Variant#B1}
+     */
+    public WorkflowEngine(Storage storage, DefinitionRegistry definitions, long defaultLeaseMillis, InstanceIds idMinter,
+                          Partitioning partitioning, Function<byte[], Run> runDecoder) {
         this.partitioning           = partitioning;
         if (partitioning.on()) idMinter = InstanceIds.partitioned(idMinter, partitioning.partitions());
         this.definitions            = definitions;
@@ -95,8 +107,25 @@ public final class WorkflowEngine {
         this.stepChain              = new StepChain(instances, nodeBehaviourFactory, definitions, loopMaxIterations, defaultLeaseMillis,
                 Spawns.Limits.fromEnv());
         this.localAsyncBatch        = new LocalAsyncBatch(stepChain, definitions);
-        this.mailboxes              = partitioning.on() ? new ReportMailboxes(partitioning, this::applyBatch) : null;
+        boolean viaBacklog          = partitioning.on() && partitioning.variant() == Partitioning.Variant.B1;
+        if (viaBacklog && runDecoder == null) {
+            throw new IllegalArgumentException("WIGGLE_PARTITION_VARIANT=b1 needs a run decoder");
+        }
+        if (viaBacklog && !storage.keepsCommandBacklog()) {
+            LOG.log(System.Logger.Level.WARNING, "WIGGLE_PARTITION_VARIANT=b1: this store keeps no command "
+                    + "backlog; reports go through in-memory mailboxes, as under c1");
+            viaBacklog = false;
+        }
+        this.mailboxes              = partitioning.on() && !viaBacklog ? new ReportMailboxes(partitioning, this::applyBatch) : null;
         if (mailboxes != null) mailboxes.startLogging(10_000);
+        this.backlog                = viaBacklog ? new CommandBacklog(transactions, storage.instanceShards(),
+                partitioning.partitions(), CommandBacklog.Settings.fromEnvironment(partitioning), runDecoder,
+                (tx, run, queues) -> RunResult.of(reportIn(tx, run, queues))).start() : null;
+    }
+
+    /** The command backlog's counters, or null when it is not in use. */
+    CommandBacklog.Stats backlogStats() {
+        return backlog == null ? null : backlog.stats();
     }
 
     /** The partition mailboxes' counters, or null when partitioning is off. */
@@ -348,6 +377,30 @@ public final class WorkflowEngine {
         return report(runs, null);
     }
 
+    /**
+     * The same, with each run's wire form: {@code payloads.get(i)} is what the engine's run decoder
+     * reads back as {@code runs.get(i)}. Under the command backlog a run is recorded as that payload;
+     * otherwise the payloads are ignored.
+     */
+    public Map<String, RunResult> report(List<Run> runs, List<byte[]> payloads, Predicate<String> queues) {
+        if (backlog == null) return report(runs, queues);
+        requireWellFormed(runs);
+        if (payloads.size() != runs.size()) throw new IllegalArgumentException("one payload per run");
+        Map<String, CompletableFuture<RunResult>> queued = new HashMap<>();
+        List<Run> locked = new ArrayList<>();
+        for (int i = 0; i < runs.size(); i++) {
+            Run run = runs.get(i);
+            OptionalInt partition = ShardIds.partitionOf(run.startTaskId());
+            if (partition.isEmpty()) {
+                locked.add(run);
+                continue;
+            }
+            queued.put(run.startTaskId(), backlog.submit(transactions.shardOf(run.startTaskId()),
+                    partition.getAsInt(), run.startTaskId(), payloads.get(i), queues));
+        }
+        return gather(runs, queued, locked.isEmpty() ? Map.of() : reportLocked(locked, queues));
+    }
+
     /** The same, for a caller that serves only the queues {@code queues} accepts (null: every queue). */
     public Map<String, RunResult> report(List<Run> runs, Predicate<String> queues) {
         requireWellFormed(runs);
@@ -369,7 +422,12 @@ public final class WorkflowEngine {
             if (answer != null) queued.put(run.startTaskId(), answer);
             else locked.add(run);
         }
-        Map<String, RunResult> direct = locked.isEmpty() ? Map.of() : reportLocked(locked, queues);
+        return gather(runs, queued, locked.isEmpty() ? Map.of() : reportLocked(locked, queues));
+    }
+
+    /** Every run's answer, in submission order: a queued run's once it completes, any other's from {@code direct}. */
+    private static Map<String, RunResult> gather(List<Run> runs, Map<String, CompletableFuture<RunResult>> queued,
+                                                 Map<String, RunResult> direct) {
         Map<String, RunResult> results = new LinkedHashMap<>();
         for (Run run : runs) {
             CompletableFuture<RunResult> answer = queued.get(run.startTaskId());
