@@ -159,8 +159,8 @@ for the same shard is in flight as one multi-row `INSERT` in one transaction, up
 commands, not per command.
 
 **WGL-PART-062** (MUST) The insert transaction MUST issue one `NOTIFY wiggle_command` carrying the
-distinct partitions of its rows, delivered on commit. Owners `LISTEN` on that channel and ignore
-partitions they do not own.
+distinct partitions of its rows, each with the lowest `seq` it inserted there, delivered on commit.
+Owners `LISTEN` on that channel and ignore partitions they do not own.
 
 **WGL-PART-063** (MUST) A command whose request id already has a row MUST NOT get a second row. The
 receiver MUST read the existing row instead: a done row is answered from its `result` at once; a
@@ -181,6 +181,17 @@ partition's owner in batches. A retry after that is applied again and meets the 
 
 **WGL-PART-067** (MUST) Every statement on `wf_command` MUST be served by its primary key or one of
 its two partial indexes. `NoTableScanTest` MUST cover the table.
+
+**WGL-PART-068** (MUST) A statement that names rows by `id` MUST NOT also filter on `status`. A
+`status = 0` or `status = 1` predicate matches a partial index's, and PostgreSQL may then scan that
+index, with every dead entry in it, in place of the primary key. A caller that must know a row's
+status reads it and decides in code. A test MUST check that each such statement's plan uses the
+primary key, which `NoTableScanTest`, looking only for whole-table scans, does not.
+
+**WGL-PART-069** (SHOULD) `wf_command` SHOULD be vacuumed by count of dead rows
+(`autovacuum_vacuum_scale_factor = 0`, a threshold of a few thousand), not by their share of the
+table: every row is updated once and deleted once, so the table is mostly dead rows whatever its
+size.
 
 **WGL-PART-042** (MUST) These writes stay out of the backlog, protected by the token row lock they
 already take:
@@ -234,6 +245,20 @@ answers an unknown commit today ([WGL-API-007](70-api.md#1-general-rules)).
 notification names it, and also every `WIGGLE_COMMAND_POLL_MILLIS` (default 50) while the partition
 has pending rows or its listening connection has dropped, so a lost notification delays a command
 and never strands it.
+
+**WGL-PART-045** (MUST) An owner MUST read a partition's pending rows only above a watermark: the
+highest `seq` it has read there. A read from the lowest `seq` walks the dead index entries that every
+done and deleted row leaves, and costs more the longer the partition has run. The owner MUST read
+from the lowest pending row instead when it takes the partition, every
+`WIGGLE_COMMAND_RESCAN_MILLIS` (default 60,000), and after a commit of unknown outcome.
+
+**WGL-PART-046** (MUST) A row MUST NOT be stranded below the watermark. A `seq` is assigned when a row
+is inserted, not when it commits, so with more than one receiver inserting into a shard, a row can
+commit after a row with a higher `seq` has been read. An owner notified of a partition's lowest
+inserted `seq` ([WGL-PART-062](#4-the-command-backlog)) at or below its watermark MUST read from that
+`seq` next. A receiver that inserts a shard's rows one transaction at a time, as one node does,
+commits them in `seq` order, and the rescan of [WGL-PART-045](#5-the-owner) covers a lost
+notification.
 
 ## 6. Answers
 
@@ -299,6 +324,7 @@ with the leader: they start new instances or delete finished ones, and neither n
 | `WIGGLE_COMMAND_INFLIGHT_MAX` | `4096` | Commands one receiver waits on before it refuses more. |
 | `WIGGLE_COMMAND_POLL_MILLIS` | `50` | Fallback poll for owners and receivers when a notification is lost. |
 | `WIGGLE_COMMAND_RETENTION_MILLIS` | `60000` | How long a done row answers retries. |
+| `WIGGLE_COMMAND_RESCAN_MILLIS` | `60000` | How often an owner reads a partition's backlog from its lowest pending row. |
 | `WIGGLE_PARTITION_VARIANT` | `b3` | Spike only: `b1`, `b2` or `b3` ([§9](#9-the-spike)). |
 
 ## 9. The spike
@@ -340,7 +366,49 @@ What it showed:
 
 Raw results of the 2026-12-22 runs: `deploy/gcp/measurements/20261222-partition-spike/` on #348.
 
-### 9.2 Variants
+### 9.2 B1: the backlog on one node
+
+Built on draft PR #349 (branch `spike/command-backlog`, stacked on #348):
+- **Intake:** every report of a partitioned instance goes into `wf_command`, with a shard's inserts
+  grouped one transaction at a time.
+- **Apply:** one loop per partition reads past its watermark, applies a batch under the row lock,
+  and marks its rows done in the same transaction.
+- **Answer:** the caller is answered from the done rows.
+- **Ownership:** this one node owns every partition, and wake-ups are in memory.
+
+Measured on 16 vCPU Cloud SQL, one server, the 16 vCPU worker VM, 64 partitions, 2026-12-23, on a
+fresh environment:
+
+| | off | B1 |
+|---|---|---|
+| Sustains | just under 1,800 instances/s | 1,800–2,000 (14,400–16,000 steps/s) |
+| Probe sojourn at 1,600/s | 3.1 → 3.7 s | 1.3 → 2.0 s |
+| Submit p50 | about 90 ms | about 8 ms |
+| `lockTask` mean | 5.37 ms | 1.35 ms |
+| `wf_token` insert mean | 1.22 ms | 0.33 ms |
+| Backlog statements, whole run | — | about 420 s of database time |
+| Mean batch | — | 1.5–8 |
+| Peak worker VM CPU | 91% | 99% |
+
+What it showed:
+
+- B1 sustains what phase 1's C1 did, about one ladder step over off. Its own statements cost about
+  420 s of database time against about 6,000 s of lock waits removed: the second write of the
+  command is not what limits it, once its statements avoid the two traps below.
+- The worker VM ran out before the database. A rig with more worker CPU is needed to find where
+  B1 stops; the project's 32-vCPU quota does not allow one.
+- Two runs on an earlier environment measured queue-table bugs, not the design.
+  - The done-marking `UPDATE … WHERE id = ? AND status = 0` was served from the partial pending
+    index: 1,365 buffers and 3.8 ms a row ([WGL-PART-068](#4-the-command-backlog)).
+  - Reads from the lowest `seq` walked dead index entries: 114 ms a read, and B1 held only
+    800/s ([WGL-PART-045](#5-the-owner)).
+- Signals, cancels and the clock-driven sweeps still write partitioned instances on the locked
+  path in B1. They must go through the owner ([WGL-PART-002](#1-model),
+  [WGL-PART-050](#7-sweeps)) before B3 may drop the row lock.
+
+Raw results: `deploy/gcp/measurements/20261223-command-backlog/` on #349.
+
+### 9.3 Variants
 
 | Variant | Behaviour | Isolates |
 |---|---|---|
@@ -348,7 +416,7 @@ Raw results of the 2026-12-22 runs: `deploy/gcp/measurements/20261222-partition-
 | **B2** | B1 with ownership, leases and the fence on 1–3 nodes. | Whether nodes raise throughput, and the cost of notifications between them. |
 | **B3** | B2 with `lockInstance` as a plain read under the fence ([WGL-PART-035](#5-the-owner)). | Fewer statements per step. |
 
-### 9.3 Steps
+### 9.4 Steps
 
 1. **Correctness.** The full test suite and the `conformance` suite with `WIGGLE_PARTITIONS=16` on
    Postgres (testcontainers), plus new tests: a fork whose branches report to different nodes; a
@@ -361,14 +429,14 @@ Raw results of the 2026-12-22 runs: `deploy/gcp/measurements/20261222-partition-
    backlog's own statements must not grow with the batch.
 3. **Local smoke.** 1–3 nodes, linear and fork/combine workflows, to catch regressions only; the
    serving build is checked on every run.
-4. **GCP ceiling.** `ceiling.sh` on 16 vCPU Cloud SQL: B1 against off and phase 1's C1 on one node,
-   then B2 and B3 with 1, 2 and 3 server nodes. Recorded: steps/s; p99 latency; database CPU;
+4. **GCP ceiling.** `ceiling.sh` on 16 vCPU Cloud SQL, on a rig whose worker CPU is not the limit:
+   B1 against off on one node, then B2 and B3 with 1, 2 and 3 server nodes. Recorded: steps/s; p99 latency; database CPU;
    lock-wait time (`wait_event_type = 'Lock'`); commits/s; batch and insert-group size
    distributions; the time from insert to answer; notifications/s.
 5. **Chaos.** Kill an owner, then a receiver, at 70% of the ceiling; record the pause until the
    owner's partitions run again, and audit for lost or duplicated steps.
 
-### 9.4 Order of work
+### 9.5 Order of work
 
 1. Partitioned ids and the migration (`wf_partition_owner`, `wf_command`, `wf_token.partition`,
    `P` on the home shard).
@@ -376,7 +444,7 @@ Raw results of the 2026-12-22 runs: `deploy/gcp/measurements/20261222-partition-
 3. The backlog: grouped inserts, the owner's batch on one node, notifications, answers (B1).
 4. Request ids on the unary RPCs, then the `Commands` stream and the client's dispatcher.
 5. Ownership assignment, leases and the fence (B2).
-6. Sweeps per partition, and backlog retention.
+6. Signals, cancels and sweeps through the owner, and backlog retention.
 7. The variant switch and B3.
 
 ## 10. Go / no-go
