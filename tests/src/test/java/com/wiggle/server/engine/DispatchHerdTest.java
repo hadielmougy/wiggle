@@ -66,6 +66,24 @@ class DispatchHerdTest {
 
     private static final int POLLS = 8;
 
+    /** A deadline no idle poll in these tests reaches, so how long a loop of starts takes cannot end it. */
+    private static final long PARKED_MILLIS = 30_000;
+
+    /**
+     * The most claims an idle scoped or narrowed poll may make over {@code elapsedMillis}: its arrival,
+     * then one fallback at 100, 300, 700, 1500 ms and every 2 s after, plus one in flight; never fewer
+     * than 8. Woken by every rejected task it would claim about once per task.
+     */
+    private static int idleClaimBound(long elapsedMillis) {
+        int fallbacks = 0;
+        long at = 0;
+        for (long wait = 100; at + wait <= elapsedMillis; wait = Math.min(wait * 2, 2_000)) {
+            at += wait;
+            fallbacks++;
+        }
+        return Math.max(8, fallbacks + 2);
+    }
+
     private static List<Future<List<TaskActivation>>> park(ExecutorService pool, WorkflowEngine engine,
                                                           Set<String> queues, long millis) {
         long deadline = System.currentTimeMillis() + millis;
@@ -149,17 +167,18 @@ class DispatchHerdTest {
             Set<String> queues = v1.definition().workerQueues();
             ExecutorService pool = Executors.newCachedThreadPool();
             try {
-                long deadline = System.currentTimeMillis() + 2_500;
+                long parkedAt = System.currentTimeMillis();
+                long deadline = parkedAt + PARKED_MILLIS;
                 Future<List<TaskActivation>> scoped = pool.submit(() -> engine.poll("scoped", queues,
                         Set.of(new com.wiggle.core.WorkflowVersion(name, 2)), 1, null, deadline, Cancellation.never()));
                 for (int i = 0; i < 100; i++) {   // v1 work keeps arriving on the same queue
                     engine.start(name, 1, Map.of(), null);
                     Thread.sleep(20);
                 }
+                long busy = System.currentTimeMillis() - parkedAt;
                 int idle = storage.claimsBy.getOrDefault("scoped", new AtomicInteger()).get();
-                // Arrival, then fallbacks at 100, 300, 700 and 1500 ms. Woken by every v1 task, it
-                // would have claimed about a hundred times.
-                assertTrue(idle <= 8, "claims by an idle scoped poll over two busy seconds: " + idle);
+                assertTrue(idle <= idleClaimBound(busy),
+                        "claims by an idle scoped poll over " + busy + " busy ms: " + idle);
 
                 long t0 = System.nanoTime();
                 engine.start(name, 2, Map.of(), null);
@@ -200,17 +219,18 @@ class DispatchHerdTest {
                     : cb.like(Task_.CORRELATION_ID, "vip-%"));
             ExecutorService pool = Executors.newCachedThreadPool();
             try {
-                long deadline = System.currentTimeMillis() + 2_500;
+                long parkedAt = System.currentTimeMillis();
+                long deadline = parkedAt + PARKED_MILLIS;
                 Future<List<TaskActivation>> narrowed = pool.submit(() -> engine.poll("narrowed",
                         new ClaimFilter(List.of(vip), null), 1, null, deadline, Cancellation.never()));
                 for (int i = 0; i < 100; i++) {   // work its criteria reject keeps arriving on the same queue
                     engine.start(name, 1, Map.of("region", "us"), "std-" + i);
                     Thread.sleep(20);
                 }
+                long busy = System.currentTimeMillis() - parkedAt;
                 int idle = storage.claimsBy.getOrDefault("narrowed", new AtomicInteger()).get();
-                // Arrival, then fallbacks at 100, 300, 700 and 1500 ms. Woken by every rejected task,
-                // it would have claimed about a hundred times.
-                assertTrue(idle <= 8, "claims by an idle criteria poll over two busy seconds: " + idle);
+                assertTrue(idle <= idleClaimBound(busy),
+                        "claims by an idle criteria poll over " + busy + " busy ms: " + idle);
 
                 long t0 = System.nanoTime();
                 engine.start(name, 1, Map.of("region", "eu"), "vip-1");
