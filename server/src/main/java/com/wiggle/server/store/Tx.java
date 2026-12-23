@@ -114,6 +114,26 @@ public interface Tx extends ReadTx, GraphStore {
         throw new UnsupportedOperationException("this store keeps no command backlog");
     }
 
+    /** {@link #dueTimers(long, int)} of the tokens whose instance is in one of {@code partitions}; -1 is unpartitioned. */
+    default List<Token> dueTimers(List<Integer> partitions, long now, int max) {
+        throw new UnsupportedOperationException("this store keeps no token partitions");
+    }
+
+    /** {@link #dueRetries(long, int)}, of {@code partitions} only. */
+    default List<Token> dueRetries(List<Integer> partitions, long now, int max) {
+        throw new UnsupportedOperationException("this store keeps no token partitions");
+    }
+
+    /** {@link #dueSignals(long, int)}, of {@code partitions} only. */
+    default List<Token> dueSignals(List<Integer> partitions, long now, int max) {
+        throw new UnsupportedOperationException("this store keeps no token partitions");
+    }
+
+    /** {@link #expiredLeases(long, int)}, of {@code partitions} only. */
+    default List<Token> expiredLeases(List<Integer> partitions, long now, int max) {
+        throw new UnsupportedOperationException("this store keeps no token partitions");
+    }
+
     void insertInstance(Instance instance);
 
     /** Acquires the instance write-lock for the remainder of this transaction. */

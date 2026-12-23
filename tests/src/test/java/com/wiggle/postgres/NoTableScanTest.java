@@ -257,6 +257,10 @@ class NoTableScanTest {
         tx.dueRetries(now, 10);
         tx.dueSignals(now, 10);
         tx.expiredLeases(now, 10);
+        tx.dueTimers(List.of(-1, 3), now, 10);
+        tx.dueRetries(List.of(-1, 3), now, 10);
+        tx.dueSignals(List.of(-1, 3), now, 10);
+        tx.expiredLeases(List.of(-1, 3), now, 10);
         tx.stepDurations(WF, 1, now - 60_000, 10);
 
         Rows.CompLog comp = new Rows.CompLog();
@@ -306,7 +310,7 @@ class NoTableScanTest {
         tx.deleteEvents(now - 60_000, null, 10);
         tx.deleteEvents(now - 60_000, seq, 10);
 
-        tx.insertCommands(List.of(new Rows.Command("noscan-cmd", 3, inst.id, 1, "noscan", new byte[] {1})));
+        tx.insertCommands(List.of(new Rows.Command("noscan-cmd", 3, inst.id, 1, "noscan", new byte[] {1}, null)));
         tx.pendingCommands(3, 0, 10);
         tx.completeCommands(List.of(new Rows.CommandResult("noscan-cmd", new byte[] {2})), now);
         tx.doneCommands(List.of("noscan-cmd"));

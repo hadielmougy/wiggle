@@ -8,6 +8,7 @@ import com.wiggle.core.ShardIds;
 import com.wiggle.core.TaskActivation;
 import com.wiggle.jdbc.JdbcStorage;
 import com.wiggle.postgres.H2Dialect;
+import com.wiggle.server.auth.Scope;
 import com.wiggle.server.engine.WorkflowEngine.Run;
 import com.wiggle.server.engine.WorkflowEngine.RunResult;
 import com.wiggle.server.engine.WorkflowEngine.StepInput;
@@ -187,7 +188,7 @@ class BacklogReportTest {
             List<Rows.Command> rows = new ArrayList<>();
             for (TaskActivation t : arms) {
                 rows.add(new Rows.Command(UUID.randomUUID().toString(), partition, t.taskId(),
-                        CommandBacklog.KIND_REPORT, "gone", encode(run(t, WORKER))));
+                        CommandBacklog.KIND_REPORT, "gone", encode(run(t, WORKER)), null));
             }
             tx.insertCommands(rows);
             return null;
@@ -199,6 +200,61 @@ class BacklogReportTest {
         assertEquals(0, pending(), "the sweep applied both rows");
         drain(next, flow);
         assertEquals("COMPLETED", status(next, id));
+    }
+
+    @Test @DisplayName("a row applied by a later process is held to the queue filter it was submitted under")
+    void aRecoveredRowKeepsItsQueueFilter() throws Exception {
+        WorkflowEngine first = new WorkflowEngine(storage, new DefinitionRegistry(storage), 30_000, InstanceIds.onShard(0),
+                new Partitioning(PARTITIONS, 64, 0, 4096, Partitioning.Variant.C1));
+        FlowSpec flow = forked(first);
+        String id = first.start(flow.name(), flow.version(), Map.of(), null);
+        List<TaskActivation> arms = poll(first, flow, 10);
+        int partition = ShardIds.partitionOf(id).orElseThrow();
+        Scope served = Scope.of(flow.definition().workerQueues());
+        String outside = UUID.randomUUID().toString();
+        String inside = UUID.randomUUID().toString();
+        storage.inTx(tx -> {
+            tx.insertCommands(List.of(
+                    new Rows.Command(outside, partition, arms.get(0).taskId(), CommandBacklog.KIND_REPORT, "gone",
+                            encode(run(arms.get(0), WORKER)), CommandBacklog.encodeQueues(Scope.of("another-queue"))),
+                    new Rows.Command(inside, partition, arms.get(1).taskId(), CommandBacklog.KIND_REPORT, "gone",
+                            encode(run(arms.get(1), WORKER)), CommandBacklog.encodeQueues(served))));
+            return null;
+        });
+
+        engine();
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (pending() > 0 && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        assertEquals(0, pending(), "the sweep applied both rows");
+        Map<String, byte[]> done = storage.inTx(tx -> tx.doneCommands(List.of(outside, inside)));
+        RunResult refused = CommandBacklog.decodeResult(done.get(outside));
+        assertFalse(refused.ok(), "a task outside the stored filter is not the caller's to report");
+        assertEquals(404, refused.errorStatus(), refused.error());
+        assertTrue(CommandBacklog.decodeResult(done.get(inside)).ok(), "the one inside it is applied");
+    }
+
+    @Test @DisplayName("a report outside the caller's queues is refused through the backlog, as on the locked path")
+    void aReportOutsideTheCallersQueuesIsRefused() {
+        WorkflowEngine engine = engine();
+        FlowSpec flow = forked(engine);
+        engine.start(flow.name(), flow.version(), Map.of(), null);
+        TaskActivation arm = poll(engine, flow, 10).getFirst();
+        Run r = run(arm, WORKER);
+        RunResult refused = engine.report(List.of(r), List.of(encode(r)), Scope.of("another-queue")).get(arm.taskId());
+        assertFalse(refused.ok());
+        assertEquals(404, refused.errorStatus(), refused.error());
+        RunResult applied = engine.report(List.of(r), List.of(encode(r)), Scope.of(flow.definition().workerQueues())).get(arm.taskId());
+        assertTrue(applied.ok(), applied.error());
+    }
+
+    @Test @DisplayName("a queue filter is stored as names and prefixes and read back unchanged; one that cannot be stored is refused")
+    void queueFiltersRoundTrip() {
+        Scope scope = Scope.parse(List.of("orders", "acme.*"));
+        assertEquals(scope, CommandBacklog.decodeQueues(CommandBacklog.encodeQueues(scope)));
+        assertNull(CommandBacklog.encodeQueues(null));
+        assertNull(CommandBacklog.encodeQueues(Scope.ALL), "every queue is stored as no filter");
+        assertNull(CommandBacklog.decodeQueues(null));
+        assertThrows(IllegalArgumentException.class, () -> CommandBacklog.encodeQueues(q -> true));
     }
 
     @Test @DisplayName("an instance minted before partitioning keeps the locked path")
