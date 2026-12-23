@@ -308,7 +308,17 @@ own partitions — due timers, due retries, due signal deadlines, expired leases
 batches, without backlog rows. The leader MUST run them only for legacy instances.
 
 **WGL-PART-051** (MUST) `wf_token` MUST carry the partition, indexed with the columns each sweep
-scans, so an owner's sweep reads only its own partitions.
+scans, so an owner's sweep reads only its own partitions. A token of a legacy instance carries `-1`,
+and the leader's sweeps read only those.
+
+**WGL-PART-053** (MUST) For one lease length after an owner takes a partition, its expired-lease
+sweep MUST spare a task claimed before it took the partition, as the leader does after it takes over:
+a lease that ran out while no owner applied anything is no evidence that its worker died.
+
+**WGL-PART-054** (MUST) A cancel MUST cascade to the instance's children as one cancel command per
+child, submitted once the parent's command is done, as the locked path cancels each child in a
+transaction of its own. A child shares its parent's partition ([WGL-PART-011](#2-partitioned-ids)),
+so a child that finishes resumes its parent inside its own owner's batch, with no command.
 
 **WGL-PART-052** (MUST) Schedules, event retention, search indexing and instance retention MUST stay
 with the leader: they start new instances or delete finished ones, and neither needs an owner.
@@ -402,11 +412,22 @@ What it showed:
     index: 1,365 buffers and 3.8 ms a row ([WGL-PART-068](#4-the-command-backlog)).
   - Reads from the lowest `seq` walked dead index entries: 114 ms a read, and B1 held only
     800/s ([WGL-PART-045](#5-the-owner)).
-- Signals, cancels and the clock-driven sweeps still write partitioned instances on the locked
-  path in B1. They must go through the owner ([WGL-PART-002](#1-model),
+- Signals, cancels and the clock-driven sweeps still wrote partitioned instances on the locked
+  path in the measured build. They must go through the owner ([WGL-PART-002](#1-model),
   [WGL-PART-050](#7-sweeps)) before B3 may drop the row lock.
 
 Raw results: `deploy/gcp/measurements/20261223-command-backlog/` on #349.
+
+Since that run, draft PR #350 (branch `spike/owner-commands`, stacked on #349) moves the rest
+to the owner:
+- **Commands:** `FailTask`, `SignalInstance` and `CancelInstance` are backlog commands. So are the
+  portal's cancel and signal, which call the same engine methods.
+- **Sweeps:** each partition's loop acts on its own due timers, retries, signal deadlines and
+  expired leases between its batches, and the leader sweeps only `part = -1`.
+- **Reads:** the due tokens are read once per shard per poll interval, for every partition the
+  node owns, through partial indexes on `(part, available_at)` and `(part, lease_expires)`.
+
+Not yet measured.
 
 ### 9.3 Variants
 
@@ -444,7 +465,7 @@ Raw results: `deploy/gcp/measurements/20261223-command-backlog/` on #349.
 3. The backlog: grouped inserts, the owner's batch on one node, notifications, answers (B1).
 4. Request ids on the unary RPCs, then the `Commands` stream and the client's dispatcher.
 5. Ownership assignment, leases and the fence (B2).
-6. Signals, cancels and sweeps through the owner, and backlog retention.
+6. Signals, cancels and sweeps through the owner, and backlog retention (spiked on one node, #350).
 7. The variant switch and B3.
 
 ## 10. Go / no-go
