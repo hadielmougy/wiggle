@@ -5,8 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -15,18 +15,24 @@ import java.util.OptionalInt;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Runs {@code conformance/shard-ids-v1.json} against {@link ShardIds}: one dynamic test per case, so a
- * case added to the file runs without touching Java.
+ * Runs {@code shard-ids-v1.json}, beside this class on the test classpath, against {@link ShardIds}: one
+ * dynamic test per case, so a case added to the file runs without touching Java.
+ *
+ * <p>{@code format} cases build {@code {prefix}.s{shard}.{rest}}; an {@code error} means the call is
+ * rejected with a message containing it. {@code parse} cases read the shard back; {@code shard: null}
+ * means the id carries none and belongs to the home shard. {@code inherit} cases mint an id owned by
+ * another: it lands on the owner's shard, or is bare ({@code {prefix}_…}) when the owner carries none.
+ * Cases are only added to a {@code -v1} file; a changed expectation goes in a {@code -v2} file.
  */
 class ShardIdsConformanceTest {
-
-    private static final Path FIXTURE = Path.of("../conformance/shard-ids-v1.json");
 
     /** Bumped by hand with the file, so a case cannot be added here and quietly not run. */
     private static final int CASES = 28;
 
     private static Map<String, Object> fixture() throws IOException {
-        return Json.parseObject(Files.readString(FIXTURE));
+        try (InputStream in = ShardIdsConformanceTest.class.getResourceAsStream("shard-ids-v1.json")) {
+            return Json.parseObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 
     private static List<Map<String, Object>> cases(Map<String, Object> f, String kind) {

@@ -749,7 +749,7 @@ replacement, rather than being silently ignored.
 **WGL-SHARD-164** (MUST) Removal is a wire change for the separate Go and Python clients: their
 coordinated-connection mode goes too. It MUST ship in a release whose notes say so.
 
-**WGL-SHARD-165** (MUST) `conformance/shard-ids-v1.json` MUST replace the placement fixture: id
+**WGL-SHARD-165** (MUST) `tests/src/test/resources/com/wiggle/core/shard-ids-v1.json` MUST replace the placement fixture: id
 formatting and parsing, legacy and namespaced ids, the shard each carries, and how derived ids inherit
 it. Every
 client that mints or parses ids MUST pass it ([WGL-GEN-004](00-index.md)).
