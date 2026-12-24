@@ -24,8 +24,8 @@ public final class SearchIndex {
     /** A search shard and its state. */
     public record Target(int shard, ShardState state) { }
 
-    /** What a query found, best first, and whether a shard could not answer. */
-    public record Result(List<Rows.SearchHit> hits, boolean partial) { }
+    /** What a query found, newest first, and whether a shard could not answer. */
+    public record Result(List<Rows.SearchDoc> docs, boolean partial) { }
 
     private final Storage storage;
     private final List<Integer> active;
@@ -82,23 +82,23 @@ public final class SearchIndex {
     }
 
     /**
-     * Runs {@code query} on every search shard at once, replicas allowed, and keeps the global best.
+     * Runs {@code query} on every search shard at once, replicas allowed, and keeps the global newest.
      * A shard that fails makes the result partial when {@code partialOk}; otherwise the search fails.
      */
     public Result search(Rows.SearchQuery query, boolean partialOk) {
         int limit = query.limit();
-        java.util.function.Function<com.wiggle.server.store.ReadTx, List<Rows.SearchHit>> read = tx -> tx.searchDocs(query);
-        List<Future<List<Rows.SearchHit>>> answers = new ArrayList<>();
+        java.util.function.Function<com.wiggle.server.store.ReadTx, List<Rows.SearchDoc>> read = tx -> tx.searchDocs(query);
+        List<Future<List<Rows.SearchDoc>>> answers = new ArrayList<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int shard : queried) {
                 answers.add(pool.submit(() -> storage.readShard(shard, Freshness.REPLICA_OK, read)));
             }
-            Map<String, Rows.SearchHit> newest = new LinkedHashMap<>();
+            Map<String, Rows.SearchDoc> newest = new LinkedHashMap<>();
             boolean partial = false;
             for (int i = 0; i < answers.size(); i++) {
-                List<Rows.SearchHit> hits;
+                List<Rows.SearchDoc> docs;
                 try {
-                    hits = answers.get(i).get();
+                    docs = answers.get(i).get();
                 } catch (ExecutionException e) {
                     int shard = queried.get(i);
                     if (!partialOk) {
@@ -110,12 +110,12 @@ public final class SearchIndex {
                     partial = true;
                     continue;
                 }
-                for (Rows.SearchHit h : hits) {
-                    newest.merge(h.doc().instanceId(), h, (a, b) -> a.doc().updatedAt() >= b.doc().updatedAt() ? a : b);
+                for (Rows.SearchDoc d : docs) {
+                    newest.merge(d.instanceId(), d, (a, b) -> a.updatedAt() >= b.updatedAt() ? a : b);
                 }
             }
-            List<Rows.SearchHit> merged = new ArrayList<>(newest.values());
-            merged.sort(SearchText.BEST_FIRST);
+            List<Rows.SearchDoc> merged = new ArrayList<>(newest.values());
+            merged.sort(Rows.SearchDoc.NEWEST_FIRST);
             return new Result(merged.size() > limit ? List.copyOf(merged.subList(0, limit)) : merged, partial);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -34,9 +34,6 @@ public interface Dialect {
      *  is recorded but not run elsewhere, leaving that database on the full indexes it replaces. */
     default boolean supportsPartialIndexes() { return false; }
 
-    /** Whether the database has its own full-text search ({@code tsvector}); without it, matching runs in Java. */
-    default boolean supportsFullText() { return false; }
-
     /** {@code column} in an expression whose comparisons order text by code point. */
     default String codePointOrder(String column) { return column; }
 

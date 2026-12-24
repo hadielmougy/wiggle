@@ -57,8 +57,8 @@
         :when (and (seq name) (seq (str/trim (str value))))]
     (str "&attr=" (enc (str name ":" op ":" (str/trim value))))))
 
-(defn search-instances [{:keys [workflow status limit search attrs]}]
-  (GET (str "/api/search?partial=true&q=" (enc (str/trim (or search "")))
+(defn search-instances [{:keys [workflow status limit attrs]}]
+  (GET (str "/api/search?partial=true"
             (str/join (attribute-params attrs))
             (when (seq workflow) (str "&workflow=" (enc workflow)))
             (when (seq status) (str "&status=" (enc status)))

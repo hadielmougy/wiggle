@@ -45,8 +45,8 @@ class SearchIndexTest {
         return new ShardedStorage(members, 0);
     }
 
-    private static Rows.SearchDoc doc(String id, String text, long updatedAt) {
-        return new Rows.SearchDoc(id, "wf", 1, "RUNNING", null, text, updatedAt, updatedAt);
+    private static Rows.SearchDoc doc(String id, long updatedAt) {
+        return new Rows.SearchDoc(id, "wf", 1, "RUNNING", null, updatedAt, updatedAt);
     }
 
     private static List<SearchIndex.Target> active(int... ids) {
@@ -55,8 +55,8 @@ class SearchIndexTest {
         return out;
     }
 
-    private static Rows.SearchQuery query(String text) {
-        return new Rows.SearchQuery(text, null, null, null, null, 1000);
+    private static Rows.SearchQuery query() {
+        return new Rows.SearchQuery(null, null, null, null, 1000);
     }
 
     @Test @DisplayName("a document's shard is a stable rendezvous choice, and spreads documents over the shards")
@@ -82,62 +82,62 @@ class SearchIndexTest {
         assertEquals(counts.get(3), moved, "only the removed shard's documents move");
     }
 
-    @Test @DisplayName("a query reads every search shard and keeps the global best, the newest copy of each instance")
+    @Test @DisplayName("a query reads every search shard and keeps the global newest, the newest copy of each instance")
     void searchMerges() {
         ShardedStorage storage = storage();
         SearchIndex index = new SearchIndex(storage, active(1, 2, 3));
         List<Rows.SearchDoc> docs = new ArrayList<>();
-        for (int i = 0; i < 30; i++) docs.add(doc("wfi.s0.d" + i, "apple" + (i % 3 == 0 ? " apple" : ""), 100 + i));
+        for (int i = 0; i < 30; i++) docs.add(doc("wfi.s0.d" + i, 100 + i));
         index.index(docs);
         assertTrue(shards.values().stream().allMatch(s -> s.docs() > 0), "documents are spread");
         assertEquals(30, shards.values().stream().mapToInt(Shard::docs).sum());
 
-        SearchIndex.Result r = index.search(new Rows.SearchQuery("apple", null, null, null, null, 5), false);
-        assertEquals(5, r.hits().size());
-        assertTrue(r.hits().stream().allMatch(h -> h.score() == 2), "the best five are the double matches");
+        SearchIndex.Result r = index.search(new Rows.SearchQuery(null, null, null, null, 5), false);
+        assertEquals(List.of("wfi.s0.d29", "wfi.s0.d28", "wfi.s0.d27", "wfi.s0.d26", "wfi.s0.d25"),
+                r.docs().stream().map(Rows.SearchDoc::instanceId).toList(), "the newest five over all shards");
         assertFalse(r.partial());
 
         // A stale copy on a shard that no longer owns the instance: the newer one wins.
         String id = "wfi.s0.d1";
         int stray = index.winner(id) == 1 ? 2 : 1;
-        storage.inShard(stray, tx -> tx.upsertSearchDoc(doc(id, "apple", 1)));
-        List<Rows.SearchHit> all = index.search(query("apple"), false).hits();
+        storage.inShard(stray, tx -> tx.upsertSearchDoc(doc(id, 1)));
+        List<Rows.SearchDoc> all = index.search(query(), false).docs();
         assertEquals(30, all.size(), "one hit per instance");
-        assertEquals(101, all.stream().filter(h -> h.doc().instanceId().equals(id)).findFirst().orElseThrow().doc().updatedAt());
+        assertEquals(101, all.stream().filter(d -> d.instanceId().equals(id)).findFirst().orElseThrow().updatedAt());
     }
 
     @Test @DisplayName("a search shard that does not answer fails the search, or makes it partial when asked")
     void unreachableShard() {
         SearchIndex index = new SearchIndex(storage(), active(1, 2, 3));
         List<Rows.SearchDoc> docs = new ArrayList<>();
-        for (int i = 0; i < 30; i++) docs.add(doc("wfi.s0.d" + i, "pear", 100));
+        for (int i = 0; i < 30; i++) docs.add(doc("wfi.s0.d" + i, 100));
         index.index(docs);
         shards.get(2).down = true;
-        assertThrows(StorageException.class, () -> index.search(query("pear"), false));
-        SearchIndex.Result r = index.search(query("pear"), true);
+        assertThrows(StorageException.class, () -> index.search(query(), false));
+        SearchIndex.Result r = index.search(query(), true);
         assertTrue(r.partial());
-        assertEquals(30 - shards.get(2).mem.inTx(tx -> tx.searchDocsAfter("", 1000)).size(), r.hits().size());
+        assertEquals(30 - shards.get(2).mem.inTx(tx -> tx.searchDocsAfter("", 1000)).size(), r.docs().size());
     }
 
     @Test @DisplayName("after a search shard is drained, the rebalance moves its documents to their new shard")
     void rebalance() {
         ShardedStorage storage = storage();
         new SearchIndex(storage, active(1, 2, 3)).index(java.util.stream.IntStream.range(0, 300)
-                .mapToObj(i -> new Rows.SearchDoc("wfi.s0.r" + i, "wf", 1, "RUNNING", null, "plum", 100, 100,
+                .mapToObj(i -> new Rows.SearchDoc("wfi.s0.r" + i, "wf", 1, "RUNNING", null, 100, 100,
                         java.util.Map.of("region", "EU"))).toList());
         int onThree = shards.get(3).docs();
         assertTrue(onThree > 0);
 
         SearchIndex draining = new SearchIndex(storage, List.of(new SearchIndex.Target(1, ShardState.ACTIVE),
                 new SearchIndex.Target(2, ShardState.ACTIVE), new SearchIndex.Target(3, ShardState.DRAINING)));
-        assertEquals(300, draining.search(query("plum"), false).hits().size(), "a draining shard is still queried");
+        assertEquals(300, draining.search(query(), false).docs().size(), "a draining shard is still queried");
         int moved = 0;
         for (int i = 0; i < 10; i++) moved += draining.rebalance(50);
         assertEquals(onThree, moved);
         assertEquals(0, shards.get(3).docs());
-        assertEquals(300, draining.search(query("plum"), false).hits().size(), "nothing is lost or doubled");
-        assertEquals(300, draining.search(new Rows.SearchQuery(null, com.wiggle.server.auth.Scope.of("wf"), null, null, null,
-                1000, List.of(new Rows.AttrFilter("region", com.wiggle.core.criteria.Op.EQUAL, "EU"))), false).hits().size(),
+        assertEquals(300, draining.search(query(), false).docs().size(), "nothing is lost or doubled");
+        assertEquals(300, draining.search(new Rows.SearchQuery(com.wiggle.server.auth.Scope.of("wf"), null, null, null,
+                1000, List.of(new Rows.AttrFilter("region", com.wiggle.core.criteria.Op.EQUAL, "EU"))), false).docs().size(),
                 "a document keeps its attributes when it moves");
         assertEquals(0, draining.rebalance(50), "a second pass finds nothing to move");
     }
@@ -145,9 +145,9 @@ class SearchIndexTest {
     @Test @DisplayName("retention deletes documents by when their instance last changed")
     void retention() {
         SearchIndex index = new SearchIndex(storage(), active(1, 2, 3));
-        index.index(List.of(doc("wfi.s0.old", "fig", 10), doc("wfi.s0.new", "fig", 1_000)));
+        index.index(List.of(doc("wfi.s0.old", 10), doc("wfi.s0.new", 1_000)));
         assertEquals(1, index.retain(500, 100));
-        assertEquals(List.of("wfi.s0.new"), index.search(query("fig"), false).hits().stream()
-                .map(h -> h.doc().instanceId()).toList());
+        assertEquals(List.of("wfi.s0.new"), index.search(query(), false).docs().stream()
+                .map(Rows.SearchDoc::instanceId).toList());
     }
 }

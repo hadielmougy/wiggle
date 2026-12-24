@@ -578,7 +578,7 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
 
     @Override
     public void searchInstances(SearchRequest req, StreamObserver<SearchResult> resp) {
-        LOG.log(System.Logger.Level.DEBUG, () -> "rpc SearchInstances text=" + req.getText());
+        LOG.log(System.Logger.Level.DEBUG, () -> "rpc SearchInstances workflow=" + req.getWorkflow());
         run(resp, () -> {
             authz.requireAny(Permissions.READ);
             if (search == null) {
@@ -591,14 +591,14 @@ public final class GrpcApi extends WiggleControlPlaneGrpc.WiggleControlPlaneImpl
             Long to = req.getUpdatedTo() > 0 ? req.getUpdatedTo() : null;
             int limit = req.getLimit() > 0 ? req.getLimit() : 20;
             SearchResult.Builder out = SearchResult.newBuilder();
-            com.wiggle.server.search.Search.Result r = search.search(req.getText(), workflow, status, from, to,
+            com.wiggle.server.search.Search.Result r = search.search(workflow, status, from, to,
                     limit, req.getPartialOk(), authz.scope(Permissions.READ), attributeFilters(req));
             out.setPartial(r.partial());
             for (com.wiggle.server.search.Search.Hit h : r.hits()) {
                 out.addHits(SearchHit.newBuilder().setInstanceId(h.instanceId()).setWorkflow(h.workflow())
                         .setVersion(h.version()).setStatus(h.status())
                         .setCorrelationId(h.correlationId() == null ? "" : h.correlationId())
-                        .setCreatedAt(h.createdAt()).setUpdatedAt(h.updatedAt()).setScore(h.score())
+                        .setCreatedAt(h.createdAt()).setUpdatedAt(h.updatedAt())
                         .setPurged(h.purged()));
             }
             return out.build();

@@ -738,27 +738,27 @@ decided by per-RPC authorization ([§7.1b](#71b-authorizing-grpc-calls)), off un
 | `WIGGLE_TLS_TRUSTSTORE` | `wiggle.tls.truststore` | *(unset)* | truststore path; server ⇒ require client certs (mTLS) |
 | `WIGGLE_TLS_TRUSTSTORE_PASSWORD` | `wiggle.tls.truststore.password` | *(unset)* | truststore password |
 
-### 7.1c Full-text search
+### 7.1c Search
 
-Find instances by what they say: the words in their context, correlation id, termination reason or
-error. Off by default. Turn it on with a `search` shard in the storage topology (its own database,
+Find instances across shards by exact filters: workflow, status, when they last changed, and the
+search attributes their flow declares. There is no full-text matching. To find an instance by its
+id or correlation id, look it up directly (the portal's Instances box does this). Off by default. Turn it on with a `search` shard in the storage topology (its own database,
 so indexing never costs the instance shards write capacity), or `WIGGLE_SEARCH_ENABLED=true` on a
 single database (the server warns that indexing then shares its capacity).
 
 The leader indexes from the event log, a second or so behind: an instance is indexed when it starts
-and each time its status changes, as it is at that moment. Every word you search for must occur;
-words are matched as written (no stemming), and results come best first. A document outlives its
+and each time its status changes, as it is at that moment. Results come newest first. A document outlives its
 instance (`WIGGLE_SEARCH_RETENTION_MILLIS`, 30 days), so a hit can be shown **purged**.
 
 <!-- snippet: onboarding/search -->
 ```java
-WiggleClient.SearchResult r = client.search("ada lovelace", "order-fulfilment", null, null, null, 20, false);
+WiggleClient.SearchResult r = client.search("order-fulfilment", "FAILED", null, null, 20, false);
 for (WiggleClient.SearchHit hit : r.hits()) {
     System.out.println(hit.instanceId() + " " + hit.status() + (hit.purged() ? " (purged)" : ""));
 }
 ```
 
-**Search attributes.** Words find text; to filter on a value (a region, an amount, a flag), have the
+**Search attributes.** To filter on a value from the context (a region, an amount, a flag), have the
 flow declare it. The indexer then reads it from the instance's context each time it indexes the
 instance, so it follows the context as it changes, and keeps it in a table of its own with an index
 on the value. Declare a text, whole-number, decimal or boolean value by its dotted path in the
@@ -776,20 +776,20 @@ FlowSpec orders = FlowSpec.define("regional-orders", 1, QueuesSnippet.RegionalOr
 
 Then filter on them. Attributes are declared per flow, so a search that filters on them must name the
 workflow. Text and boolean attributes compare for equality; numbers also by `<`, `<=`, `>` and
-`>=`. Every filter must hold (at most eight), and they combine with the words, which may be empty.
+`>=`. Every filter must hold (at most eight), together with the workflow, status and time filters.
 An instance that lacks the attribute, or holds it as another type, does not match. Only instances
 indexed after the flow declared the attribute carry it.
 
 <!-- snippet: search-attributes/query -->
 ```java
-// EU orders of 1000 or more: the attributes need the workflow, the words are optional
-WiggleClient.SearchResult r = client.search("", "regional-orders", null, null, null, 50, false, List.of(
+// EU orders of 1000 or more: the attributes need the workflow
+WiggleClient.SearchResult r = client.search("regional-orders", null, null, null, 50, false, List.of(
         AttributeFilter.eq("region", "eu"),
         AttributeFilter.ge("total", 1000)));
 ```
 
-In the portal, pick **full text** next to the Instances search box. Searches see only the workflows
-the caller may read. With several search shards, documents spread by instance id; add or drain one
+In the portal, pick a workflow on the Instances tab and add **attribute** filters. Searches see only
+the workflows the caller may read. With several search shards, documents spread by instance id; add or drain one
 and the leader moves documents in the background, a batch a minute.
 
 | Env var | Default | Meaning |

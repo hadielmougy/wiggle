@@ -58,14 +58,14 @@ public interface DashboardData {
 
     ClusterView cluster();
 
-    /**
-     * Full-text search over instances, or empty when search is not enabled. {@code readable} is the
-     * set of workflows the caller may read, null for every one.
-     */
     /** Whether {@link #search} answers. */
     boolean searchEnabled();
 
-    Optional<SearchView> search(String text, String workflow, String status, int limit, boolean partialOk,
+    /**
+     * Search over instances by exact filters, or empty when search is not enabled. {@code readable}
+     * is the set of workflows the caller may read, null for every one.
+     */
+    Optional<SearchView> search(String workflow, String status, int limit, boolean partialOk,
                                 com.wiggle.server.auth.Scope readable, List<AttributeFilter> attributes);
 
     /**
@@ -77,7 +77,7 @@ public interface DashboardData {
     record SearchView(List<SearchHitView> hits, boolean partial) {}
 
     record SearchHitView(String instanceId, String workflow, int version, String status, String correlationId,
-                         long updatedAt, double score, boolean purged,
+                         long updatedAt, boolean purged,
                          Map<String, Object> attributes) {}
 
     record InstanceDetail(InstanceView instance, List<TokenView> tokens) {}

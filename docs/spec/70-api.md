@@ -251,7 +251,7 @@ A server node serves these on `WIGGLE_PORTAL_PORT`, apart from the gRPC port
 | `POST` | `/api/users/{name}/password` · `/roles` · `/disabled` | reset a password, replace roles, disable or enable |
 | `GET`/`POST`/`DELETE` | `/api/roles[/{name}]` | roles: list with the known actions, create or replace, delete |
 | `GET` | `/api/audit?after=&limit=` | changes to accounts, roles and sessions, oldest first |
-| `GET` | `/api/search?q=&workflow=&status=&limit=&partial=&attr=` | full-text search over instances ([§12](#12-search)); `attr=name:op:value` (repeatable; `op` is `eq`, `lt`, `le`, `gt` or `ge`) filters on an attribute the `workflow` declares, 400 for an undeclared one or a value of the wrong type; each hit carries the instance's `attributes`; 404 when search is off |
+| `GET` | `/api/search?workflow=&status=&limit=&partial=&attr=` | search over instances by exact filters, newest first ([§12](#12-search)); `attr=name:op:value` (repeatable; `op` is `eq`, `lt`, `le`, `gt` or `ge`) filters on an attribute the `workflow` declares, 400 for an undeclared one or a value of the wrong type; each hit carries the instance's `attributes`; 404 when search is off |
 | `POST` | `/api/password` | change one's own password |
 
 **WGL-API-101** (MUST) An unknown `/api/*` path MUST be 404; a mutating call on a GET-only endpoint MUST
@@ -333,16 +333,18 @@ a permission fails it; two tenants on prefix scopes), `tests/TlsTest`, `server/a
 
 ## 12. Search
 
-Full-text search over instances, served by the search shards
-([chapter 85 §14](85-sharding.md#14-search-shards)).
+Search over instances by exact filters, served by the search shards
+([chapter 85 §14](85-sharding.md#14-search-shards)). There is no full-text matching and no ranking.
 
-**WGL-API-120** (MUST) `SearchInstances` MUST return the instances whose correlation id, context,
-termination reason or error contain every word of `text` (an empty `text` matches all), filtered by
-`workflow`, `status` and the bounds on when the instance last changed, best first, at most `limit`
-(default 20, at most 1000). With search off it MUST fail `FAILED_PRECONDITION`.
+**WGL-API-120** (MUST) `SearchInstances` MUST return the instances that satisfy every filter given:
+`workflow`, `status`, the bounds on when the instance last changed, and the attribute filters of
+WGL-API-125. With none, it returns every instance the caller may read. Results come newest first (by
+last change, then by instance id), at most `limit` (default 20, at most 1000). With search off it
+MUST fail `FAILED_PRECONDITION`. `SearchRequest.text` (field 1) is reserved: full-text search was
+removed.
 
-**WGL-API-121** (MUST) A hit MUST carry the instance's identity and status as last indexed, its
-score, and `purged` when the instance itself is gone.
+**WGL-API-121** (MUST) A hit MUST carry the instance's identity and status as last indexed, and
+`purged` when the instance itself is gone. `SearchHit.score` (field 8) is reserved.
 
 **WGL-API-122** (MUST) The hits MUST be limited, inside each shard's query, to the workflows the
 caller may read ([§11](#11-per-rpc-authorization)); asking for a workflow it may not read finds
@@ -359,8 +361,7 @@ numbers 8 and 3) are reserved.
 names an attribute and compares it with `EQUAL`; a numeric one may also use `LESS_THAN`,
 `LESS_THAN_OR_EQUAL`, `GREATER_THAN` or `GREATER_THAN_OR_EQUAL`. A value is text, an integer, a decimal
 or a flag, and matches an attribute of that kind only; numbers compare by value, so `5` equals `5.0`.
-An instance that lacks the attribute does not match. An empty `text` is allowed, to filter on the
-attributes alone.
+An instance that lacks the attribute does not match.
 
 **WGL-API-126** (MUST) A search with attribute filters MUST name a `workflow`, since attributes are
 declared per flow, and MUST carry at most 8 filters; otherwise it fails `INVALID_ARGUMENT` (400), as it

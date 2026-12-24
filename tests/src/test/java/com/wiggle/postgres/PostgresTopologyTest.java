@@ -150,7 +150,7 @@ class PostgresTopologyTest {
         assertEquals(0, count(auth, "SELECT COUNT(*) FROM wf_instance"), "the auth shard holds no instances");
     }
 
-    @Test @DisplayName("search documents live on the search shard, and only there, and full-text queries find them")
+    @Test @DisplayName("search documents live on the search shard, and only there, and a search finds them")
     void searchShard() throws Exception {
         Topology t = TopologyParser.parse("""
                 {
@@ -171,22 +171,17 @@ class PostgresTopologyTest {
              WiggleClient client = new WiggleClient(server.baseUrl())) {
             client.register(flow);
             String ada = client.start("pg-search", Map.of("customer", "Ada Lovelace"), null, null);
-            client.start("pg-search", Map.of("customer", "Alan Turing"), null, null);
+            String alan = client.start("pg-search", Map.of("customer", "Alan Turing"), null, null);
             long deadline = System.currentTimeMillis() + 15_000;
             List<WiggleClient.SearchHit> hits = List.of();
-            while (hits.isEmpty() && System.currentTimeMillis() < deadline) {
+            while (hits.size() < 2 && System.currentTimeMillis() < deadline) {
                 Thread.sleep(200);
-                hits = client.search("lovelace", null, null, null, null, 10, false).hits();
+                hits = client.search("pg-search", "RUNNING", null, null, 10, false).hits();
             }
-            assertEquals(List.of(ada), hits.stream().map(WiggleClient.SearchHit::instanceId).toList());
-            assertEquals(true, hits.getFirst().score() > 0, "ranked by the database's own full-text search");
-            while (client.search("", null, null, null, null, 10, false).hits().size() < 2
-                    && System.currentTimeMillis() < deadline) {
-                Thread.sleep(100);   // the other instance is indexed in its own batch
-            }
+            assertEquals(java.util.Set.of(ada, alan),
+                    java.util.Set.copyOf(hits.stream().map(WiggleClient.SearchHit::instanceId).toList()));
         }
         assertEquals(2, count(databases.get(1), "SELECT COUNT(*) FROM wf_search_doc"), "both instances are indexed");
-        assertEquals(1, count(databases.get(1), "SELECT COUNT(*) FROM wf_search_doc WHERE tsv @@ plainto_tsquery('simple', 'turing')"));
         assertEquals(0, count(databases.get(0), "SELECT COUNT(*) FROM wf_search_doc"), "and nothing on the instance shard");
         assertEquals(0, count(databases.get(1), "SELECT COUNT(*) FROM wf_instance"), "nor instances on the search shard");
     }

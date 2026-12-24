@@ -21,7 +21,7 @@ public record ServerConfig(int port, String nodeName, String jdbcUrl, String jdb
                            Topology topology, Auth auth, Search search) {
 
     /**
-     * Full-text search over instances. On a topology, search runs when a shard carries the search role;
+     * Search over instances by exact filters. On a topology, search runs when a shard carries the search role;
      * on one database (or in memory), when {@code enabled}, on that database. {@code workflows} limits
      * which workflows are indexed (empty: all); {@code retention} is how long a document outlives its
      * instance's last change; {@code upkeep} is how often the leader applies retention, rebalances.
@@ -237,7 +237,7 @@ public record ServerConfig(int port, String nodeName, String jdbcUrl, String jdb
                 TopologyParser.fromEnvironment(System.getenv()).orElse(null),
                 // Per-RPC authorization; off unless WIGGLE_GRPC_AUTH is log or enforce.
                 Auth.fromEnvironment(),
-                // Full-text search; on one database, off unless WIGGLE_SEARCH_ENABLED=true.
+                // Instance search; on one database, off unless WIGGLE_SEARCH_ENABLED=true.
                 Search.fromEnvironment());
     }
 

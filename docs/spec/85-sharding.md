@@ -324,7 +324,7 @@ console.
 | sign-in, credential and session checks on a cache miss; user and role writes | auth shard ([§13](#13-users-and-authorization)) | `PRIMARY` |
 | user and role listings in the portal | auth shard | `REPLICA_OK` |
 | search indexing | search shards ([§14](#14-search-shards)) | primary |
-| full-text search | every search shard, merged | `REPLICA_OK` |
+| search | every search shard, merged | `REPLICA_OK` |
 
 **WGL-SHARD-091** (MUST) A fan-out read MUST run its per-shard queries concurrently and merge them on
 a keyset `(created_at, id)`. A page cursor MUST carry that key, not an offset. Counts MUST be summed.
@@ -632,15 +632,15 @@ never reads the auth shard per call. It is [chapter 70 §11](70-api.md#11-per-rp
 
 ## 14. Search shards
 
-Today search means exact lookups: by instance id, by correlation id, by workflow and status. Those
-stay on the instance shards' replicas. Full-text search over instance data (context, step
-input and output, errors) goes to dedicated search shards.
+Lookups by instance id and by correlation id stay on the instance shards' replicas. Search over
+instances by workflow, status, time and declared attributes goes to dedicated search shards. Every
+search filter is an exact condition; full-text search was removed (migration 41).
 
 ### 14.1 Why search does not live on the instance shards
 
-- **Write cost on the hot path.** A GIN full-text index costs far more per insert than the B-tree
-  indexes on `wf_token`, and the instance shards are what reach the database ceiling. Indexing in
-  the engine transaction would lower steps/s for every workload, searched or not.
+- **Write cost on the hot path.** The search indexes, on attribute values above all, cost writes on
+  top of the B-tree indexes on `wf_token`, and the instance shards are what reach the database
+  ceiling. Indexing in the engine transaction would lower steps/s for every workload, searched or not.
 - **Replicas don't help.** Physical replicas carry the primary's indexes. A text index that serves
   queries from a replica has still been maintained on the primary.
 - **Churn.** Instance rows are short-lived and purged by retention. Search documents can have their
@@ -650,7 +650,7 @@ input and output, errors) goes to dedicated search shards.
 
 ### 14.2 Requirements
 
-**Status: implemented**, full text (step 14 of [§16](#16-delivery-plan)). Not yet:
+**Status: implemented** (step 14 of [§16](#16-delivery-plan)). Not yet:
 - WGL-SHARD-190's rebuild covers what the event log still retains, from which a new consumer starts.
   A rebuild that walks the instance tables is not built.
 - WGL-SHARD-196's delete on request applies once instances can be deleted on request; today only
@@ -664,10 +664,9 @@ Search runs when a topology shard carries the `search` role, or on the one datab
   (WGL-AUTH-094), read from the instance's context. They are stored in `wf_search_attr` beside the
   document, written and deleted with it in the same transaction, and moved with it by the rebalance.
   A filter on them is a semi-join on the value index, so it reads the matching rows, not the table.
-- **Document text.** The text is the correlation id, the context JSON, the termination reason and the
-  error, capped at 64 KB. It is matched with Postgres `tsvector` over the `simple` configuration (words
-  as written, no stemming) and ranked by `ts_rank`. Other databases, and the in-memory store, match
-  word for word in Java with the same semantics.
+- **No document text.** A document carries no copy of the context or error. Full-text matching
+  (`tsvector` and its GIN index on PostgreSQL) was removed, and migration 41 drops the `text` and
+  `tsv` columns.
 - **Shards and upkeep.** `SearchIndex` places, queries, retains (`WIGGLE_SEARCH_RETENTION_MILLIS`,
   default 30 days) and rebalances. `WIGGLE_SEARCH_WORKFLOWS` limits which workflows are indexed.
 - **API.** Search is the `SearchInstances` RPC ([chapter 70 §12](70-api.md#12-search)) and the
@@ -678,8 +677,8 @@ retained.
 
 **WGL-SHARD-191** (MUST) An indexer MUST feed the search shards asynchronously, as a named consumer
 of the event log ([§10](#10-event-log)). For each event it reads the instance from its shard's
-replica, builds the document (identity, workflow, status, timestamps, and the text fields chosen for
-indexing), and upserts it by instance id. Delivery is at-least-once, so the
+replica, builds the document (identity, workflow, status, timestamps, and the declared search attributes),
+and upserts it by instance id. Delivery is at-least-once, so the
 upsert MUST be idempotent and MUST NOT replace a document with an older `updated_at`.
 
 **WGL-SHARD-192** *Withdrawn with vector search.* Search documents carry no embeddings; migration 38
@@ -691,8 +690,8 @@ Adding or removing a search shard MUST trigger a background rebalance of the doc
 changed. Until it completes, queries MUST deduplicate by instance id, keeping the newest.
 
 **WGL-SHARD-194** (MUST) A query MUST run on every search shard concurrently, on replicas where
-healthy ([§8](#8-read-replicas)). Each shard returns its top *k* under the query's filters, and the
-merge keeps the global top *k* by score. Filters (workflow, status, time range) MUST be applied in
+healthy ([§8](#8-read-replicas)). Each shard returns its newest *k* under the query's filters, and the
+merge keeps the global newest *k*, by last change and then instance id. Filters (workflow, status, time range) MUST be applied in
 each shard's query, not after the merge.
 
 **WGL-SHARD-195** (MUST) Search results MUST be filtered by the caller's permissions
@@ -780,7 +779,7 @@ One PR each, in this order. Each leaves the build green and a one-shard deployme
 12. **Accounts on the auth shard** ([§13](#13-users-and-authorization)): schema, file import,
     permission-set roles, the cache, and portal enforcement.
 13. **Per-RPC authorization** on gRPC ([WGL-SHARD-187](#13-users-and-authorization)).
-14. **Search shards** ([§14](#14-search-shards)): indexer, full text.
+14. **Search shards** ([§14](#14-search-shards)): indexer, exact filters.
 
 ## 17. Open questions
 
